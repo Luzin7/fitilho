@@ -90,3 +90,52 @@ As migrations posteriores à inicial adicionam limites de busca, avaliações e 
 ## Escolhas e limites
 
 Workers Static Assets e API na mesma origem simplificam cookies e publicação. D1 oferece SQLite integrado à infraestrutura da Cloudflare, mas exige migrations e cuidados com dados reais. O modelo local primeiro permite leitura sem rede, com reconciliação posterior; ele não substitui cópias de segurança nem garante recuperação de uma sessão de convidado perdida.
+
+## Rodar no computador
+
+Com Docker e Docker Compose instalados:
+
+```bash
+docker compose up --build
+```
+
+Acesse http://localhost:4173. O banco local fica em um volume Docker e as migrations são aplicadas na inicialização.
+
+Para desenvolver sem Docker, instale Node.js 22 e execute em um terminal:
+
+```bash
+npm ci
+cd worker
+npm ci
+npx wrangler d1 migrations apply fitilho --config wrangler.local.toml --local
+npx wrangler dev --config wrangler.local.toml --local --port 8787 --var APP_BASE_URL:http://localhost:5173
+```
+
+Em outro terminal, na raiz, inicie a interface com a API local:
+
+```bash
+VITE_API_BASE_URL=http://localhost:8787 VITE_PUBLIC_APP_URL=http://localhost:5173 npm run dev
+```
+
+Para autenticação Google local, crie `worker/.dev.vars` a partir de `worker/.dev.vars.example` e configure um cliente OAuth com o endereço de retorno apropriado. Nunca publique esse arquivo. Sessões de navegador exigem que frontend e API usem o mesmo hostname, por exemplo `localhost` em ambos.
+
+## Testes
+
+```bash
+npm test
+cd worker
+npm test
+```
+
+## Publicação na Cloudflare
+
+Crie um banco D1 próprio, ajuste `database_id` e `APP_BASE_URL` em `worker/wrangler.toml` e configure a origem e a URL de retorno `/api/auth/google/callback` no Google OAuth. Cadastre `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` com `npx wrangler secret put` dentro de `worker/`. Não reutilize o identificador de banco deste projeto em outra conta.
+
+```bash
+VITE_API_BASE_URL=https://SEU-DOMINIO VITE_PUBLIC_APP_URL=https://SEU-DOMINIO VITE_BILLING_ENABLED=false npm run build -- --base=/
+cd worker
+npx wrangler d1 migrations apply fitilho --remote
+npx wrangler deploy
+```
+
+Aplique migrations apenas ao banco e à conta pretendidos, depois valide `/api/health` e o login no navegador. A cobrança fica desativada por padrão.
