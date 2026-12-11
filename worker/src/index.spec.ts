@@ -1,0 +1,311 @@
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync, readdirSync } from 'node:fs';
+import app from './index';
+
+let database: DatabaseSync;
+let env: {DB: D1Database; APP_BASE_URL:string;FEATURE_BILLING_ENABLED:string;BILLING_WEBHOOK_SECRET:string;GOOGLE_CLIENT_ID?:string;GOOGLE_CLIENT_SECRET?:string};
+function makeDb(database: DatabaseSync): D1Database {
+  const prepare=(sql:string) => {
+    const statement=database.prepare(sql); let args: unknown[]=[];
+    const bound={bind:(...values:unknown[]) => {args=values;return bound;},first:async () => statement.get(...args as never[]),all:async () => ({results:statement.all(...args as never[])}),run:async () => sql.trim().toUpperCase().startsWith('SELECT') ? {results:statement.all(...args as never[])} : {meta:{changes:Number(statement.run(...args as never[]).changes)}}};
+    return bound;
+  };
+  return {prepare,batch:async (queries:Array<{run:()=>Promise<unknown>}>) => {const results=[];for(const query of queries) results.push(await query.run());return results;}} as unknown as D1Database;
+}
+async function request(path:string,method='GET',payload?:unknown,cookie?:string,headers:Record<string,string>={}) {
+  return app.request(path,{method,headers:{...(cookie ? {Cookie:cookie} : {}),...(payload !== undefined ? {'Content-Type':'application/json'} : {}),...headers},...(payload !== undefined ? {body:JSON.stringify(payload)} : {})},env);
+}
+async function guest(name:string) { const res=await request('/api/auth/guest','POST',{displayName:name}); return res.headers.get('set-cookie')!.split(';')[0]; }
+async function club(cookie:string) { const res=await request('/api/clubs','POST',{name:'Leituras',book:{title:'Livro',author:'Autora',totalPages:100}},cookie); return await res.json() as {id:string;inviteCode:string}; }
+beforeEach(() => {database=new DatabaseSync(':memory:');for (const file of readdirSync(new URL('../migrations/',import.meta.url)).filter(name => name.endsWith('.sql')).sort()) database.exec(readFileSync(new URL(`../migrations/${file}`,import.meta.url),'utf8'));env={DB:makeDb(database),APP_BASE_URL:'https://fitilho.example',FEATURE_BILLING_ENABLED:'false',BILLING_WEBHOOK_SECRET:'test-secret'};});
+afterEach(() => {database.close();vi.restoreAllMocks();vi.unstubAllGlobals();});
+it('reports database health without a session and fails closed when D1 fails',async () => {
+  const response=await request('/api/health');expect(response.status).toBe(200);expect(await response.json()).toEqual({status:'ok',db:'ok'});
+  env.DB={prepare:() => {throw new Error('D1 unavailable');}} as unknown as D1Database;
+  expect((await request('/api/health')).status).toBe(503);
+});
+it.each(['http://localhost:4173','http://127.0.0.1:4173','http://localhost:5173'])('allows local CORS and cookies for %s',async origin => {
+  const response=await request('/api/auth/guest','POST',{displayName:'Ana'},undefined,{Origin:origin});
+  expect(response.status).toBe(201);expect(response.headers.get('access-control-allow-origin')).toBe(origin);expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+  expect(response.headers.get('set-cookie')).toContain('HttpOnly');expect(response.headers.get('set-cookie')).not.toContain('Secure');
+});
+it('requires secure cookies outside local HTTP',async () => {
+  const response=await request('https://fitilho.example/api/auth/guest','POST',{displayName:'Ana'});
+  expect(response.headers.get('set-cookie')).toContain('Secure');
+});
+it('never sends locked note fields and rejects premature reactions',async () => {
+  const owner=await guest('Ana'),reader=await guest('Bia'),c=await club(owner);
+  await request(`/api/clubs/join/${c.inviteCode}`,'POST',{},reader);
+  await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:80},owner);
+  const created=await request(`/api/clubs/${c.id}/notes`,'POST',{page:72,body:'segredo futuro',tone:'virada'},owner); const note=await created.json() as {id:string};
+  const response=await request(`/api/clubs/${c.id}/wall?currentPage=100`,'GET',undefined,reader); const raw=await response.text();
+  expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toBe('private, no-store');expect(raw).not.toContain('segredo futuro');expect(raw).not.toContain('virada');expect(JSON.parse(raw).lockedTeasers).toEqual([{page:72,count:1}]);
+  expect((await request(`/api/clubs/${c.id}/notes/${note.id}/react`,'POST',{kind:'marquei'},reader)).status).toBe(403);
+  await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:72},reader);
+  expect(await (await request(`/api/clubs/${c.id}/wall`,'GET',undefined,reader)).text()).toContain('segredo futuro');
+  expect((await request(`/api/clubs/${c.id}/notes/${note.id}/react`,'POST',{kind:'marquei'},reader)).status).toBe(200);
+});
+it('keeps progress on a repeated join',async () => {
+  const owner=await guest('Ana'),reader=await guest('Bia'),c=await club(owner);
+  await request(`/api/clubs/join/${c.inviteCode}`,'POST',{},reader); await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:30},reader); await request(`/api/clubs/join/${c.inviteCode}`,'POST',{},reader);
+  const m=database.prepare("SELECT current_page FROM club_members WHERE club_id=? AND role='member'").get(c.id);expect(m?.current_page).toBe(30);
+});
+it('returns the active book pages and title on clubs and wall',async () => {
+  const owner=await guest('Ana'),c=await club(owner);
+  const clubs=await (await request('/api/clubs','GET',undefined,owner)).json() as Array<Record<string,unknown>>;
+  expect(clubs[0]).toMatchObject({id:c.id,total_pages:100,book_title:'Livro',book_author:'Autora',book_cover_theme:'sebo_creme'});
+  expect(await (await request(`/api/clubs/${c.id}/wall`,'GET',undefined,owner)).json()).toMatchObject({total_pages:100,book_title:'Livro',book_author:'Autora'});
+});
+it('blocks cross-club access and unapproved origins',async () => {
+  const owner=await guest('Ana'),outsider=await guest('Bia'),c=await club(owner);
+  expect((await request(`/api/clubs/${c.id}/wall`,'GET',undefined,outsider)).status).toBe(403);
+  expect((await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:100},outsider)).status).toBe(403);
+  expect((await request('/api/auth/guest','POST',{displayName:'Eve'},undefined,{Origin:'https://untrusted.example'})).status).toBe(403);
+});
+it('verifies OAuth state before exchanging a Google authorization code',async () => {
+  env.GOOGLE_CLIENT_ID='client';env.GOOGLE_CLIENT_SECRET='secret';
+  const start=await request('/api/auth/google'); const stateCookie=start.headers.get('set-cookie')!.split(';')[0];
+  const state=new URL(start.headers.get('location')!).searchParams.get('state');
+  const fetchMock=vi.fn(async (url:string) => new Response(JSON.stringify(url.includes('/token') ? {access_token:'access'} : {sub:'google-123',name:'Ana'})));
+  vi.stubGlobal('fetch',fetchMock);
+  expect((await request('/api/auth/google/callback?code=c&state=wrong','GET',undefined,stateCookie)).status).toBe(400);
+  expect(fetchMock).not.toHaveBeenCalled();
+  const callback=await request(`/api/auth/google/callback?code=c&state=${state}`,'GET',undefined,stateCookie);
+  expect(callback.status).toBe(302);expect(callback.headers.get('set-cookie')).toContain('fitilho_session=');
+  expect(database.prepare("SELECT count(*) AS count FROM users WHERE auth_subject='google-123'").get()?.count).toBe(1);
+});
+it('exposes the auth provider on the current session',async () => {
+  const cookie=await guest('Ana');
+  expect(await (await request('/api/auth/me','GET',undefined,cookie)).json()).toMatchObject({display_name:'Ana',handle:expect.stringMatching(/^@/),auth_provider:'guest'});
+  expect(await (await request('/api/me','GET',undefined,cookie)).json()).toMatchObject({display_name:'Ana',handle:expect.stringMatching(/^@/),auth_provider:'guest'});
+});
+it('creates solo readings, advances progress, and saves private notes',async () => {
+  const cookie=await guest('Ana');const created=await request('/api/solo','POST',{book:{title:'Livro',author:'Autora',totalPages:100}},cookie);expect(created.status).toBe(201); const reading=await created.json() as {id:string};
+  expect((await request(`/api/solo/${reading.id}/progress`,'PATCH',{currentPage:20},cookie)).status).toBe(200);
+  expect((await request(`/api/solo/${reading.id}/notes`,'POST',{page:20,body:'Minha nota'},cookie)).status).toBe(201);
+  expect((await request(`/api/solo/${reading.id}/notes`,'POST',{page:20,body:'Minha nota',tone:['virada']},cookie)).status).toBe(400);
+  expect((await (await request('/api/solo','GET',undefined,cookie)).json() as unknown[]).length).toBe(1);
+});
+it('creates a solo reading with initial progress, status and dates',async () => {
+  const cookie=await guest('Ana');
+  const created=await request('/api/solo','POST',{book:{title:'Livro',author:'Autora',totalPages:100},currentPage:12,status:'reading',rating:4.5,startedAt:'2026-01-05',finishedAt:'2026-02-10T10:00:00-03:00'},cookie);
+  expect(created.status).toBe(201);
+  expect(await created.json()).toEqual({id:expect.any(String),bookId:expect.any(String),currentPage:12,status:'reading',rating:4.5,startedAt:'2026-01-05T00:00:00.000Z',finishedAt:'2026-02-10T13:00:00.000Z',updatedAt:expect.any(String)});
+  const list=await (await request('/api/solo','GET',undefined,cookie)).json() as Array<Record<string,unknown>>;
+  expect(list[0]).toMatchObject({currentPage:12,status:'reading',rating:4.5,startedAt:'2026-01-05T00:00:00.000Z',finishedAt:'2026-02-10T13:00:00.000Z',notes:[]});
+});
+it('auto-finishes a solo reading created as finished and rejects invalid optional fields',async () => {
+  const cookie=await guest('Ana'),book={title:'Livro',author:'Autora',totalPages:80};
+  const finished=await (await request('/api/solo','POST',{book,status:'finished'},cookie)).json() as {finishedAt:string};
+  expect(finished.finishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  const plain=await request('/api/solo','POST',{book:{title:'Sem extras',author:'Autora',totalPages:60}},cookie);
+  expect(plain.status).toBe(201);
+  expect(await plain.json()).toMatchObject({currentPage:0,status:'reading',rating:null,finishedAt:null});
+  for (const extra of [{status:'paused'},{status:['finished']},{currentPage:81},{rating:4.2},{startedAt:'2026-02-30'},{finishedAt:'ontem'}]) expect((await request('/api/solo','POST',{book,...extra},cookie)).status).toBe(400);
+});
+it('marks quote notes and soft-deletes only the author private note',async () => {
+  const owner=await guest('Ana'),other=await guest('Bia'),reading=await (await request('/api/solo','POST',{book:{title:'Livro',author:'Autora',totalPages:100}},owner)).json() as {id:string},url=`/api/solo/${reading.id}/notes`;
+  const quoted=await (await request(url,'POST',{page:10,body:'Frase marcada',tone:'trecho',quote:true},owner)).json() as {id:string};
+  expect(quoted).toMatchObject({page:10,body:'Frase marcada',tone:'trecho',quote:true,createdAt:expect.any(String)});
+  const plain=await (await request(url,'POST',{page:11,body:'Sem citação'},owner)).json() as {id:string};
+  expect(plain).toMatchObject({quote:false,tone:null});
+  const stringQuote=await (await request(url,'POST',{page:12,body:'Citação textual',quote:'true'},owner)).json() as {id:string};
+  expect(stringQuote).toMatchObject({quote:false});
+  const listQuote=await (await request(url,'POST',{page:13,body:'Citação em lista',quote:['true']},owner)).json() as {id:string;quote:boolean};
+  expect(listQuote.quote).toBe(false);
+  const notes=async () => ((await (await request('/api/solo','GET',undefined,owner)).json()) as Array<{notes:Array<Record<string,unknown>>}>)[0].notes;
+  expect((await notes()).find(note => note.id === quoted.id)).toMatchObject({quote:true});
+  expect((await notes()).find(note => note.id === plain.id)).toMatchObject({quote:false,tone:null});
+  const otherReading=await (await request('/api/solo','POST',{book:{title:'Outro',author:'Autora',totalPages:50}},other)).json() as {id:string};
+  const c=await club(owner);
+  database.prepare("INSERT INTO reading_notes (id,author_id,book_id,solo_reading_id,club_id,visibility,page,body,created_at) VALUES ('club-note',(SELECT id FROM users WHERE display_name='Ana'),(SELECT active_book_id FROM clubs WHERE id=?),?,?,'club',1,'Nota pública','2026-01-01T00:00:00.000Z')").run(c.id,reading.id,c.id);
+  expect((await request(`/api/solo/${reading.id}/notes/club-note`,'DELETE',undefined,owner)).status).toBe(404);
+  expect((await request(`/api/solo/${otherReading.id}/notes/${plain.id}`,'DELETE',undefined,owner)).status).toBe(404);
+  expect((await request('/api/solo','OPTIONS')).headers.get('access-control-allow-methods')).toContain('DELETE');
+  expect((await request(`/api/solo/${reading.id}/notes/${plain.id}`,'DELETE',undefined,other)).status).toBe(404);
+  expect(await (await request(`/api/solo/${reading.id}/notes/${plain.id}`,'DELETE',undefined,owner)).json()).toEqual({ok:true});
+  expect((await request(`/api/solo/${reading.id}/notes/${plain.id}`,'DELETE',undefined,owner)).status).toBe(404);
+  expect((await notes()).map(note => note.id)).toEqual([quoted.id,stringQuote.id,listQuote.id]);
+});
+it('falls back to the default cover theme when the value is unknown',async () => {
+  const cookie=await guest('Ana');
+  expect((await request('/api/solo','POST',{book:{title:'Sem tema',author:'Autora',totalPages:100,coverTheme:'tema_invalido'}},cookie)).status).toBe(201);
+  expect((await request('/api/solo','POST',{book:{title:'Tema válido',author:'Autora',totalPages:100,coverTheme:'noturno_tinta'}},cookie)).status).toBe(201);
+  expect((await request('/api/clubs','POST',{name:'Leituras',book:{title:'Clube tema',author:'Autora',totalPages:100,coverTheme:'outro_invalido'}},cookie)).status).toBe(201);
+  expect(database.prepare('SELECT cover_theme FROM books WHERE title=?').get('Sem tema')?.cover_theme).toBe('sebo_creme');
+  expect(database.prepare('SELECT cover_theme FROM books WHERE title=?').get('Tema válido')?.cover_theme).toBe('noturno_tinta');
+  expect(database.prepare('SELECT cover_theme FROM books WHERE title=?').get('Clube tema')?.cover_theme).toBe('sebo_creme');
+});
+it('filters zero-page book results and requests the page-count fields',async () => {
+  const urls:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async (url:string) => {urls.push(url);return new Response(JSON.stringify({docs:[{key:'/works/OL1W',title:'A',number_of_pages_median:0},{key:'/works/OL2W',title:'B',cover_i:42,number_of_pages_median:120}]}));}));
+  const response=await request('/api/books/search?q=livro'); const result=await response.json() as {items:unknown[]};expect(result.items).toHaveLength(1);expect(JSON.stringify(result)).not.toContain('cover');
+  expect(urls[0]).toContain('fields=key,title,author_name,first_publish_year,number_of_pages_median,isbn,publisher');
+});
+it('serves book search when the rate limit table is missing',async () => {
+  database.exec('DROP TABLE search_rate_limits');
+  vi.stubGlobal('fetch',vi.fn(async () => new Response(JSON.stringify({docs:[{key:'/works/OL9W',title:'Livro',number_of_pages_median:120}]}))));
+  const response=await request('/api/books/search?q=livro'); const result=await response.json() as {items:unknown[];degraded:boolean};
+  expect(response.status).toBe(200);expect(result.items).toHaveLength(1);expect(result.degraded).toBe(true);
+});
+it('returns the ISBN mapping from BrasilAPI without calling Open Library',async () => {
+  const urls:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async (url:string) => { urls.push(url); return new Response(JSON.stringify({isbn:'9788532511010',title:'Harry Potter e a Pedra Filosofal',authors:['J. K. Rowling'],page_count:223,year:2000,publisher:'Rocco'})); }));
+  const response=await request('/api/books/search?q=9788532511010');const raw=await response.text();const result=JSON.parse(raw) as {items:Array<Record<string,unknown>>;degraded:boolean};
+  expect(response.status).toBe(200);expect(result.degraded).toBe(false);expect(result.items).toHaveLength(1);expect(result.items[0]).toMatchObject({externalId:'9788532511010',title:'Harry Potter e a Pedra Filosofal',author:'J. K. Rowling',totalPages:223,source:'brasil_api'});expect(raw).not.toContain('cover');expect(urls.filter(url => url.includes('openlibrary'))).toHaveLength(0);
+});
+it('falls through to Open Library with a fresh budget when the ISBN lookup hangs',async () => {
+  const signals:AbortSignal[]=[];let hang:(error:Error) => void=() => {};
+  vi.stubGlobal('fetch',vi.fn((url:string,init?:RequestInit) => { signals.push(init!.signal as AbortSignal); return url.includes('brasilapi') ? new Promise<Response>((_resolve,reject) => { hang=reject; }) : Promise.resolve(new Response(JSON.stringify({docs:[{key:'/works/OL7W',title:'Livro',number_of_pages_median:120}]}))); }));
+  const pending=request('/api/books/search?q=9788535902778');
+  await vi.waitFor(() => expect(signals).toHaveLength(1));
+  hang(new DOMException('The operation was aborted.','AbortError'));
+  const result=await (await pending).json() as {items:unknown[]};
+  expect(result.items).toHaveLength(1);expect(signals[0]).not.toBe(signals[1]);
+});
+it('limits book searches per client',async () => {
+  vi.stubGlobal('fetch',vi.fn(async () => new Response(JSON.stringify({docs:[]}))));
+  for(let count=0;count<30;count++) expect((await request('/api/books/search?q=livro')).status).toBe(200);
+  expect((await request('/api/books/search?q=livro')).status).toBe(429);
+});
+it('keeps disabled checkout unavailable',async () => {expect((await request('/api/billing/checkout','POST',{})).status).toBe(501);});
+it('validates webhook HMAC and handles replays idempotently',async () => {
+  const event={id:'evt-1',provider:'test'}; const raw=JSON.stringify(event);const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.BILLING_WEBHOOK_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const mac=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(raw));const signature=Array.from(new Uint8Array(mac),byte => byte.toString(16).padStart(2,'0')).join('');
+  expect((await request('/api/billing/webhook','POST',event,undefined,{'x-signature':'0'.repeat(64)})).status).toBe(401);
+  const first=await (await request('/api/billing/webhook','POST',event,undefined,{'x-signature':signature})).json();const second=await (await request('/api/billing/webhook','POST',event,undefined,{'x-signature':signature})).json();
+  expect(first).toMatchObject({duplicate:false});expect(second).toMatchObject({duplicate:true});
+});
+it('round-trips half-star solo ratings and rejects values outside 0.5..5',async () => {
+  const cookie=await guest('Ana'),created=await request('/api/solo','POST',{book:{title:'Livro',author:'Autora',totalPages:100}},cookie),reading=await created.json() as {id:string};
+  expect(await (await request(`/api/solo/${reading.id}`,'PATCH',{rating:3.5},cookie)).json()).toMatchObject({rating:3.5});
+  expect(await (await request(`/api/solo/${reading.id}`,'PATCH',{rating:0.5},cookie)).json()).toMatchObject({rating:0.5});
+  const list=await (await request('/api/solo','GET',undefined,cookie)).json() as Array<Record<string,unknown>>;
+  expect(list[0]).toMatchObject({rating:0.5,status:'reading'});
+  expect(await (await request(`/api/solo/${reading.id}`,'PATCH',{rating:null},cookie)).json()).toMatchObject({rating:null});
+  expect((await (await request('/api/solo','GET',undefined,cookie)).json() as Array<Record<string,unknown>>)[0].rating).toBeNull();
+  for (const rating of [0,3.3,5.5,'3',6]) expect((await request(`/api/solo/${reading.id}`,'PATCH',{rating},cookie)).status).toBe(400);
+  expect((await request(`/api/solo/${reading.id}`,'PATCH',{},cookie)).status).toBe(400);
+  const raw=await app.request(`/api/solo/${reading.id}`,{method:'PATCH',headers:{Cookie:cookie,'Content-Type':'application/json'},body:'{"rating":NaN}'},env);
+  expect(raw.status).toBe(400);
+  expect((await app.request(`/api/solo/${reading.id}`,{method:'PATCH',headers:{Cookie:cookie,'Content-Type':'application/json'},body:'{"rating":1e400}'},env)).status).toBe(400);
+});
+it('partially updates a solo reading and keeps finished dates coherent',async () => {
+  const cookie=await guest('Ana'),created=await request('/api/solo','POST',{book:{title:'Livro',author:'Autora',totalPages:100}},cookie),reading=await created.json() as {id:string},url=`/api/solo/${reading.id}`;
+  const first=await (await request(url,'PATCH',{status:'reading',currentPage:40,startedAt:'2026-01-05'},cookie)).json() as Record<string,unknown>;
+  expect(first).toMatchObject({id:reading.id,status:'reading',currentPage:40,rating:null,startedAt:'2026-01-05T00:00:00.000Z',finishedAt:null,updatedAt:expect.any(String)});
+  expect(Object.keys(first).sort()).toEqual(['currentPage','finishedAt','id','rating','startedAt','status','updatedAt']);
+  expect(await (await request(url,'PATCH',{status:'finished',finishedAt:'2026-02-10T10:00:00-03:00'},cookie)).json()).toMatchObject({status:'finished',finishedAt:'2026-02-10T13:00:00.000Z'});
+  expect(await (await request(url,'PATCH',{status:'finished'},cookie)).json()).toMatchObject({status:'finished',finishedAt:expect.stringMatching(/T/)});
+  expect(await (await request(url,'PATCH',{status:'reading'},cookie)).json()).toMatchObject({status:'reading',finishedAt:null});
+  await request(url,'PATCH',{status:'finished'},cookie);
+  expect(await (await request(url,'PATCH',{finishedAt:null},cookie)).json()).toMatchObject({status:'finished',finishedAt:null});
+  expect(await (await request(url,'PATCH',{finishedAt:'2026-03-01'},cookie)).json()).toMatchObject({finishedAt:'2026-03-01T00:00:00.000Z'});
+  for (const payload of [{status:'paused'},{status:['finished']},{currentPage:101},{currentPage:-1},{rating:4.2},{startedAt:'2026-02-30'},{finishedAt:'2026-13-01'},{startedAt:'ontem'}]) expect((await request(url,'PATCH',payload,cookie)).status).toBe(400);
+  expect((await request('/api/solo/missing','PATCH',{rating:4},cookie)).status).toBe(404);
+});
+it('accepts half-star ratings at the database level and rejects other fractions',async () => {
+  const cookie=await guest('Ana'),created=await request('/api/solo','POST',{book:{title:'Livro',author:'Autora',totalPages:100}},cookie),reading=await created.json() as {id:string};
+  database.prepare('UPDATE solo_readings SET rating=? WHERE id=?').run(4.5,reading.id);
+  expect(database.prepare('SELECT rating FROM solo_readings WHERE id=?').get(reading.id)?.rating).toBe(4.5);
+  expect(() => database.prepare('UPDATE solo_readings SET rating=? WHERE id=?').run(4.2,reading.id)).toThrow();
+  expect(() => database.prepare('UPDATE solo_readings SET rating=? WHERE id=?').run(0,reading.id)).toThrow();
+  const owner=database.prepare('SELECT user_id,book_id FROM solo_readings WHERE id=?').get(reading.id) as {user_id:string;book_id:string},insert="INSERT INTO solo_readings (id,user_id,book_id,rating,started_at,updated_at) VALUES (?,?,?,?,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')";
+  database.prepare(insert).run('half-ok',owner.user_id,owner.book_id,4.5);
+  expect(database.prepare('SELECT rating FROM solo_readings WHERE id=?').get('half-ok')?.rating).toBe(4.5);
+  expect(() => database.prepare(insert).run('half-bad',owner.user_id,owner.book_id,4.2)).toThrow();
+});
+it('suggests club candidates and lists them without votes',async () => {
+  const owner=await guest('Ana'),c=await club(owner);
+  const created=await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'Capitães da Areia',author:'Jorge Amado',totalPages:280,pitch:'Clássico',coverTheme:'noturno_tinta'},owner);
+  expect(created.status).toBe(201);const candidate=await created.json() as {id:string};
+  const detail=await (await request(`/api/clubs/${c.id}`,'GET',undefined,owner)).json() as {candidates:Array<Record<string,unknown>>};
+  expect(detail.candidates).toEqual([{id:candidate.id,title:'Capitães da Areia',author:'Jorge Amado',totalPages:280,pitch:'Clássico',coverTheme:'noturno_tinta',suggestedBy:'Ana',createdAt:expect.any(String),votesCount:0,votedByMe:false}]);
+});
+it('toggles a candidate vote and moves it to another candidate',async () => {
+  const owner=await guest('Ana'),c=await club(owner);
+  const a=await (await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'A',author:'Autora',totalPages:100},owner)).json() as {id:string};
+  const b=await (await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'B',author:'Autora',totalPages:100},owner)).json() as {id:string};
+  expect(await (await request(`/api/clubs/${c.id}/candidates/${a.id}/vote`,'POST',{},owner)).json()).toEqual({voted:true});
+  let detail=await (await request(`/api/clubs/${c.id}`,'GET',undefined,owner)).json() as {candidates:Array<{id:string;votesCount:number;votedByMe:boolean}>};
+  expect(detail.candidates.find(item => item.id === a.id)).toMatchObject({votesCount:1,votedByMe:true});
+  expect(await (await request(`/api/clubs/${c.id}/candidates/${a.id}/vote`,'POST',{},owner)).json()).toEqual({voted:false});
+  detail=await (await request(`/api/clubs/${c.id}`,'GET',undefined,owner)).json() as {candidates:Array<{id:string;votesCount:number;votedByMe:boolean}>};
+  expect(detail.candidates.find(item => item.id === a.id)).toMatchObject({votesCount:0,votedByMe:false});
+  await request(`/api/clubs/${c.id}/candidates/${a.id}/vote`,'POST',{},owner);
+  expect(await (await request(`/api/clubs/${c.id}/candidates/${b.id}/vote`,'POST',{},owner)).json()).toEqual({voted:true});
+  detail=await (await request(`/api/clubs/${c.id}`,'GET',undefined,owner)).json() as {candidates:Array<{id:string;votesCount:number;votedByMe:boolean}>};
+  expect(detail.candidates.find(item => item.id === a.id)).toMatchObject({votesCount:0,votedByMe:false});
+  expect(detail.candidates.find(item => item.id === b.id)).toMatchObject({votesCount:1,votedByMe:true});
+});
+it('denies non-members on every club detail and candidate route',async () => {
+  const owner=await guest('Ana'),outsider=await guest('Bia'),c=await club(owner);
+  const candidate=await (await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'A',author:'Autora',totalPages:100},owner)).json() as {id:string};
+  expect((await request(`/api/clubs/${c.id}`,'GET',undefined,outsider)).status).toBe(403);
+  expect((await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'B',author:'Autora',totalPages:100},outsider)).status).toBe(403);
+  expect((await request(`/api/clubs/${c.id}/candidates/${candidate.id}/vote`,'POST',{},outsider)).status).toBe(403);
+  expect((await request(`/api/clubs/${c.id}/candidates/${candidate.id}/promote`,'POST',{},outsider)).status).toBe(403);
+});
+it('promotes a candidate, resets every member and empties the ballot',async () => {
+  const owner=await guest('Ana'),reader=await guest('Bia'),c=await club(owner);
+  await request(`/api/clubs/join/${c.inviteCode}`,'POST',{},reader);
+  await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:30},reader);
+  await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:40},owner);
+  const candidate=await (await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'Novo',author:'Autora Nova',totalPages:220,coverTheme:'floresta_classico'},owner)).json() as {id:string};
+  await request(`/api/clubs/${c.id}/candidates/${candidate.id}/vote`,'POST',{},reader);
+  const promoted=await (await request(`/api/clubs/${c.id}/candidates/${candidate.id}/promote`,'POST',{},owner)).json() as {bookId:string};
+  expect(database.prepare('SELECT title,author,total_pages,cover_theme,edition_label FROM books WHERE id=?').get(promoted.bookId)).toMatchObject({title:'Novo',author:'Autora Nova',total_pages:220,cover_theme:'floresta_classico',edition_label:''});
+  expect(database.prepare('SELECT active_book_id FROM clubs WHERE id=?').get(c.id)?.active_book_id).toBe(promoted.bookId);
+  expect(database.prepare('SELECT count(*) AS count FROM club_members WHERE club_id=? AND current_page=0').get(c.id)?.count).toBe(2);
+  expect(database.prepare('SELECT count(*) AS count FROM book_candidates WHERE club_id=?').get(c.id)?.count).toBe(0);
+  expect(database.prepare('SELECT count(*) AS count FROM candidate_votes').get()?.count).toBe(0);
+  const detail=await (await request(`/api/clubs/${c.id}`,'GET',undefined,reader)).json() as {currentPage:number;book:Record<string,unknown>;candidates:unknown[]};
+  expect(detail).toMatchObject({currentPage:0,book:{title:'Novo',author:'Autora Nova',totalPages:220,coverTheme:'floresta_classico'},candidates:[]});
+});
+it('stores, clears and resets club milestones',async () => {
+  const owner=await guest('Ana'),outsider=await guest('Bia'),c=await club(owner),url=`/api/clubs/${c.id}/milestone`;
+  expect(await (await request(url,'PUT',{targetPage:60,targetDate:'2026-03-31'},owner)).json()).toEqual({milestone:{targetPage:60,targetDate:'2026-03-31'}});
+  const clubs=await (await request('/api/clubs','GET',undefined,owner)).json() as Array<Record<string,unknown>>;
+  expect(clubs[0]).toMatchObject({id:c.id,milestone:{targetPage:60,targetDate:'2026-03-31'}});
+  expect(clubs[0]).not.toHaveProperty('milestone_page');
+  expect(await (await request(`/api/clubs/${c.id}`,'GET',undefined,owner)).json()).toMatchObject({milestone:{targetPage:60,targetDate:'2026-03-31'}});
+  expect(await (await request(url,'PUT',{targetPage:80,targetDate:'2026-04-30'},owner)).json()).toEqual({milestone:{targetPage:80,targetDate:'2026-04-30'}});
+  expect((await request(url,'PUT',{targetPage:101,targetDate:'2026-04-30'},owner)).status).toBe(400);
+  expect((await request(url,'PUT',{targetPage:0,targetDate:'2026-04-30'},owner)).status).toBe(400);
+  expect((await request(url,'PUT',{targetPage:80,targetDate:'2026-02-30'},owner)).status).toBe(400);
+  expect((await request(url,'PUT',{targetPage:80,targetDate:'31/04/2026'},owner)).status).toBe(400);
+  expect((await request(url,'PUT',{targetPage:80,targetDate:'2026-04-30'},outsider)).status).toBe(403);
+  expect(await (await request(url,'PUT',{clear:true},owner)).json()).toEqual({milestone:null});
+  expect(database.prepare('SELECT count(*) AS count FROM club_milestones').get()?.count).toBe(0);
+  await request(url,'PUT',{targetPage:90,targetDate:'2026-05-31'},owner);
+  expect(await (await request(url,'PUT',{targetPage:null,targetDate:null},owner)).json()).toEqual({milestone:null});
+  expect((await (await request('/api/clubs','GET',undefined,owner)).json() as Array<Record<string,unknown>>)[0].milestone).toBeNull();
+  await request(url,'PUT',{targetPage:50,targetDate:'2026-06-30'},owner);
+  const candidate=await (await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'Novo',author:'Autora',totalPages:220},owner)).json() as {id:string};
+  await request(`/api/clubs/${c.id}/candidates/${candidate.id}/promote`,'POST',{},owner);
+  expect(database.prepare('SELECT count(*) AS count FROM club_milestones WHERE club_id=?').get(c.id)?.count).toBe(0);
+  expect(await (await request(`/api/clubs/${c.id}`,'GET',undefined,owner)).json()).toMatchObject({milestone:null});
+});
+it('drops a milestone that outgrew the active book between read and write',async () => {
+  const owner=await guest('Ana'),c=await club(owner),url=`/api/clubs/${c.id}/milestone`;
+  expect((await request(url,'PUT',{targetPage:90,targetDate:'2026-07-31'},owner)).status).toBe(200);
+  database.prepare("INSERT INTO books (id,title,author,total_pages,cover_theme,created_at) VALUES ('short','Curto','Autora',50,'sebo_creme','2026-01-01T00:00:00.000Z')").run();
+  const d1=env.DB,prepare=d1.prepare.bind(d1); let swapped=false;
+  env.DB={...d1,prepare:(sql:string) => { const statement=prepare(sql) as unknown as {first:(...args:unknown[]) => Promise<unknown>}; if (!sql.includes('FROM club_members m')) return statement as unknown as ReturnType<typeof prepare>; const first=statement.first.bind(statement); statement.first=async (...args:unknown[]) => { const row=await first(...args); if (!swapped) { swapped=true; database.prepare("UPDATE clubs SET active_book_id='short' WHERE id=?").run(c.id); } return row; }; return statement as unknown as ReturnType<typeof prepare>; }} as unknown as D1Database;
+  expect((await request(url,'PUT',{targetPage:60,targetDate:'2026-07-31'},owner)).status).toBe(409);
+  expect(database.prepare('SELECT count(*) AS count FROM club_milestones WHERE club_id=?').get(c.id)?.count).toBe(0);
+});
+it('hides notes from the previous book after a promoted candidate becomes active',async () => {
+  const owner=await guest('Ana'),c=await club(owner);
+  await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:50},owner);
+  const old=await (await request(`/api/clubs/${c.id}/notes`,'POST',{page:10,body:'nota do livro antigo'},owner)).json() as {id:string};
+  const candidate=await (await request(`/api/clubs/${c.id}/candidates`,'POST',{title:'Novo',author:'Autora Nova',totalPages:220},owner)).json() as {id:string};
+  await request(`/api/clubs/${c.id}/candidates/${candidate.id}/promote`,'POST',{},owner);
+  await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:80},owner);
+  const wall=await request(`/api/clubs/${c.id}/wall`,'GET',undefined,owner),wallRaw=await wall.text();
+  expect(wall.status).toBe(200);expect(wallRaw).not.toContain('nota do livro antigo');expect(JSON.parse(wallRaw)).toMatchObject({unlocked:[],lockedTeasers:[]});
+  const advanced=await request(`/api/clubs/${c.id}/progress`,'PATCH',{currentPage:81},owner),advancedRaw=await advanced.text();
+  expect(advancedRaw).not.toContain('nota do livro antigo');expect(JSON.parse(advancedRaw)).toMatchObject({currentPage:81,unlocked:[],lockedTeasers:[]});
+  expect((await request(`/api/clubs/${c.id}/notes/${old.id}/react`,'POST',{kind:'marquei'},owner)).status).toBe(403);
+});

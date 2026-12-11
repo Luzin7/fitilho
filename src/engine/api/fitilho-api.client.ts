@@ -1,0 +1,43 @@
+import type { Book, BookSearchResult, NoteTone, ReactionKind } from '@shared/types/club';
+type JsonObject = Record<string, unknown>;
+export type SoloStatus = 'want_to_read'|'reading'|'finished'|'abandoned';
+export interface RemoteSoloNote {id:string;page:number;body:string;tone?:NoteTone|null;quote?:boolean;createdAt:string}
+export interface RemoteSolo {id:string;book:Book;currentPage:number;status:SoloStatus;rating:number|null;startedAt:string;finishedAt?:string|null;updatedAt:string;notes:RemoteSoloNote[]}
+export interface SoloPatch {currentPage?:number;status?:SoloStatus;rating?:number|null;startedAt?:string;finishedAt?:string|null}
+export interface UserSession extends Record<string,unknown> { id:string; display_name:string; handle:string; auth_provider?:'google'|'guest' }
+export interface WallResponse { unlocked: JsonObject[]; lockedTeasers: Array<{page:number;count:number}>; totalPages?: number; bookTitle?: string; bookAuthor?: string }
+type WallPayload = { unlocked: JsonObject[]; lockedTeasers: Array<{page:number;count:number}> } & JsonObject;
+function bookMeta(row: JsonObject) {
+  return {...row,...(row.total_pages !== undefined ? {totalPages:row.total_pages as number} : {}),...(row.book_title !== undefined ? {bookTitle:row.book_title as string} : {}),...(row.book_author !== undefined ? {bookAuthor:row.book_author as string} : {})};
+}
+async function request<T>(path: string, options: RequestInit = {}, acceptMissing = false): Promise<T | null> {
+  const base=import.meta.env.VITE_API_BASE_URL;
+  if (!base) return null;
+  try {
+    const response=await fetch(`${base.replace(/\/$/,'')}${path}`,{...options,credentials:'include',headers:{'Content-Type':'application/json',...options.headers},signal:AbortSignal.timeout(4000)});
+    if (acceptMissing && response.status === 404) return {ok:true} as T;
+    if (!response.ok) return null;
+    return await response.json() as T;
+  } catch { return null; }
+}
+function post<T>(path: string, body: unknown): Promise<T | null> { return request<T>(path,{method:'POST',body:JSON.stringify(body)}); }
+async function wall(id: string): Promise<WallResponse | null> { const row=await request<WallPayload>(`/api/clubs/${encodeURIComponent(id)}/wall`); if (!row) return null; return {...bookMeta(row),unlocked:row.unlocked,lockedTeasers:row.lockedTeasers}; }
+export const fitilhoApi = {
+  guest: (displayName: string) => post<JsonObject>('/api/auth/guest',{displayName}),
+  me: () => request<UserSession>('/api/auth/me'),
+  logout: () => post<JsonObject>('/api/auth/logout',{}),
+  solo: () => request<RemoteSolo[]>('/api/solo'),
+  createSolo: (body: {book:Book} & SoloPatch) => post<{id:string;bookId:string;currentPage:number}>('/api/solo',body),
+  updateSolo: (id: string, patch: SoloPatch) => request<JsonObject>(`/api/solo/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(patch)}),
+  deleteSoloNote: (id: string, noteId: string) => request<{ok:boolean}>(`/api/solo/${encodeURIComponent(id)}/notes/${encodeURIComponent(noteId)}`,{method:'DELETE'},true),
+  soloProgress: (id: string, currentPage: number) => request<{currentPage:number}>(`/api/solo/${encodeURIComponent(id)}/progress`,{method:'PATCH',body:JSON.stringify({currentPage})}),
+  soloNote: (id: string, body: {page:number;body:string;tone?:NoteTone;quote?:boolean}) => post<RemoteSoloNote>(`/api/solo/${encodeURIComponent(id)}/notes`,body),
+  clubs: () => request<JsonObject[]>('/api/clubs').then(rows => rows?.map(bookMeta) ?? null),
+  createClub: (body: {name:string;book:Book}) => post<{id:string;inviteCode:string}>('/api/clubs',body),
+  joinClub: (code: string) => post<{id:string}>(`/api/clubs/join/${encodeURIComponent(code)}`,{}),
+  wall,
+  progress: (id: string, currentPage: number) => request<WallResponse>(`/api/clubs/${encodeURIComponent(id)}/progress`,{method:'PATCH',body:JSON.stringify({currentPage})}),
+  clubNote: (id: string, body: {page:number;body:string;tone?:NoteTone}) => post<{id:string}>(`/api/clubs/${encodeURIComponent(id)}/notes`,body),
+  react: (clubId: string, noteId: string, kind: ReactionKind) => post<{ok:boolean}>(`/api/clubs/${encodeURIComponent(clubId)}/notes/${encodeURIComponent(noteId)}/react`,{kind}),
+  search: (query: string) => request<{items:BookSearchResult[]}>(`/api/books/search?q=${encodeURIComponent(query)}`),
+};

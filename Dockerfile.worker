@@ -1,0 +1,13 @@
+FROM node:22-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app/worker
+COPY --chown=node:node worker/package.json worker/package-lock.json ./
+RUN npm ci
+COPY --chown=node:node worker/ ./
+RUN mkdir -p /data/d1 && chown -R node:node /data /app/worker
+USER node
+ENV CI=true
+EXPOSE 8787
+HEALTHCHECK --interval=10s --timeout=5s --start-period=45s --retries=6 CMD curl -fsS --max-time 3 http://127.0.0.1:8787/api/health || exit 1
+CMD ["bash", "-euo", "pipefail", "-c", "./node_modules/.bin/wrangler d1 migrations apply fitilho --config wrangler.local.toml --local --persist-to /data/d1 && exec ./node_modules/.bin/wrangler dev --config wrangler.local.toml --local --ip 0.0.0.0 --port 8787 --persist-to /data/d1 --var APP_BASE_URL:http://localhost:4173 --var FEATURE_BILLING_ENABLED:false"]

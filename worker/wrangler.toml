@@ -1,0 +1,14 @@
+name = "fitilho"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+[assets]
+directory = "../dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+[vars]
+APP_BASE_URL = "https://fitilho.lvictor-dutra.workers.dev"
+FEATURE_BILLING_ENABLED = "false"
+[[d1_databases]]
+binding = "DB"
+database_name = "fitilho"
+database_id = "28f73591-ace6-47b9-9804-627272c284f2"

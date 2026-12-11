@@ -1,0 +1,10 @@
+**/node_modules
+worker/.wrangler
+dist
+screenshots
+.git
+**/.env
+**/.env.*
+**/.dev.vars
+**/.dev.vars.*
+*.tsbuildinfo

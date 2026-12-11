@@ -1,0 +1,12 @@
+name = "fitilho-api"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+APP_BASE_URL = "http://localhost:5173"
+FEATURE_BILLING_ENABLED = "false"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fitilho"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"

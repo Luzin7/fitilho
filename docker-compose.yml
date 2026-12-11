@@ -1,0 +1,36 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - fitilho_d1:/data/d1
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8787/api/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 45s
+      retries: 6
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_BASE_URL: http://localhost:4173
+        VITE_BILLING_ENABLED: "false"
+        VITE_PUBLIC_APP_URL: http://localhost:4173
+    ports:
+      - "127.0.0.1:4173:4173"
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4173/"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+volumes:
+  fitilho_d1:

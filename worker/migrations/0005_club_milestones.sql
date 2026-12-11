@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS club_milestones (club_id TEXT PRIMARY KEY REFERENCES clubs(id) ON DELETE CASCADE, target_page INTEGER NOT NULL CHECK(target_page > 0), target_date TEXT NOT NULL, updated_at TEXT NOT NULL);
