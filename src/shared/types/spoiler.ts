@@ -1,4 +1,4 @@
-import type { ReadingNote } from './club';
+import type { ReadingNote } from "./club";
 
 export interface NextUnlockCluster {
   nextPage: number;

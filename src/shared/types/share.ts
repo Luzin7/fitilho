@@ -1,4 +1,4 @@
-import type { ReadingClub, WorkspaceState } from './club';
+import type { ReadingClub, WorkspaceState } from "./club";
 
 export interface ClubMergeResult {
   workspace: WorkspaceState;
@@ -9,7 +9,7 @@ export interface ClubMergeResult {
 }
 
 export interface BackupArchiveV1 {
-  format: 'orelha-backup';
+  format: "orelha-backup";
   schemaVersion: 1;
   exportedAtIso: string;
   workspace: WorkspaceState;

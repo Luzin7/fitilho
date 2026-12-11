@@ -1,4 +1,4 @@
-import type { WorkspaceState } from './club';
+import type { WorkspaceState } from "./club";
 
 export interface ClubRepository {
   loadWorkspace(): Promise<WorkspaceState | null>;

@@ -1,6 +1,7 @@
-import type { CoverThemeId } from './club';
+import type { CoverThemeId } from "./club";
 
-export type ReceiptStyleId = 'ficha_biblioteca' | 'recibo_termico' | 'zine_risografia';
+export type ReceiptStyleId =
+  "ficha_biblioteca" | "recibo_termico" | "zine_risografia";
 
 export type BookRating = 0.5 | 1 | 1.5 | 2 | 2.5 | 3 | 3.5 | 4 | 4.5 | 5;
 
