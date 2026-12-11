@@ -110,7 +110,7 @@ export default function App() {
   });
   const [initial] = useState(load);
   const [notice, setNotice] = useState(initial.error);
-  const { data, save, saveBook, deleteBook, checkSession, logout } =
+  const { data, save, saveBook, editBook, deleteBook, checkSession, logout } =
     useSoloSync(initial.data, setNotice);
   const [view, setView] = useState<View>(viewFromPath);
   const [active, setActive] = useState<string | null>(null);
@@ -255,6 +255,7 @@ export default function App() {
             book={book}
             readerName={data.name}
             save={update}
+            edit={editBook}
             remove={() => {
               deleteBook(book.id);
               navigate("estante");

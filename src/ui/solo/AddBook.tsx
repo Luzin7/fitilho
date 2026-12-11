@@ -10,6 +10,51 @@ const themes: { id: CoverThemeId; label: string }[] = [
   { id: "risografia_terracota", label: "Vinho" },
   { id: "floresta_classico", label: "Biblioteca" },
 ];
+export function PhasePicker({
+  status,
+  onChange,
+}: {
+  status: ReadingStatus;
+  onChange: (status: ReadingStatus) => void;
+}) {
+  return (
+    <fieldset>
+      <legend>Fase da leitura</legend>
+      <div
+        className="phase-picker"
+        role="radiogroup"
+        aria-label="Fase da leitura"
+      >
+        {(
+          [
+            "reading",
+            "want_to_read",
+            "finished",
+            "abandoned",
+          ] as ReadingStatus[]
+        ).map((item) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={status === item}
+            key={item}
+            onClick={() => onChange(item)}
+          >
+            {statusLabels[item]}
+          </button>
+        ))}
+      </div>
+      {status === "want_to_read" && (
+        <p className="field-hint">
+          Entra na estante pronto para começar (pág. 0).
+        </p>
+      )}
+      {status === "finished" && (
+        <p className="field-hint">Entra como concluído na última página.</p>
+      )}
+    </fieldset>
+  );
+}
 export function AddBook({
   close,
   add,
@@ -143,7 +188,12 @@ export function AddBook({
             author={author || "Autoria"}
             theme={theme}
           />
-          <span>Sua capa, feita aqui</span>
+          <div>
+            <strong>{title || query || "Sua capa, feita aqui"}</strong>
+            <span>
+              Encadernação {themes.find((item) => item.id === theme)?.label}
+            </span>
+          </div>
         </div>
         <div className="binding-content">
           {!manual ? (
@@ -215,39 +265,23 @@ export function AddBook({
                 />
               </label>
               <label>
-                Editora / edição
+                <span>
+                  Editora ou edição{" "}
+                  <span className="field-optional">(opcional)</span>
+                </span>
                 <input
                   maxLength={120}
                   value={edition}
                   onChange={(event) => setEdition(event.target.value)}
-                  placeholder="Ex.: Companhia das Letras (opcional)"
+                  placeholder="Ex.: Companhia das Letras"
                 />
               </label>
               {showCurrentPage && (
-                <label>
-                  Fase da leitura
-                  <select
-                    value={status}
-                    onChange={(event) =>
-                      setStatus(event.target.value as ReadingStatus)
-                    }
-                  >
-                    {(
-                      [
-                        "reading",
-                        "want_to_read",
-                        "finished",
-                        "abandoned",
-                      ] as ReadingStatus[]
-                    ).map((item) => (
-                      <option key={item} value={item}>
-                        {statusLabels[item]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <PhasePicker status={status} onChange={setStatus} />
               )}
-              <div className="fit-form-pair">
+              <div
+                className={`fit-form-pair ${!showCurrentPage || status === "finished" || status === "want_to_read" ? "single" : ""}`}
+              >
                 <label>
                   Total de páginas
                   <input
@@ -302,18 +336,20 @@ export function AddBook({
                 </div>
               </fieldset>
               {error && (
-                <p className="error" role="alert">
+                <p className="form-alert" role="alert">
                   {error}
                 </p>
               )}
-              <button className="fit-primary">{submitLabel}</button>
-              <button
-                type="button"
-                className="fit-link"
-                onClick={() => setManual(false)}
-              >
-                Voltar à busca
-              </button>
+              <div className="modal-actions add-actions">
+                <button
+                  type="button"
+                  className="fit-link"
+                  onClick={() => setManual(false)}
+                >
+                  Voltar à busca
+                </button>
+                <button className="fit-primary">{submitLabel}</button>
+              </div>
             </form>
           )}
         </div>

@@ -137,6 +137,39 @@ async function clubAction(
     return false;
   }
 }
+async function updateSoloWithStatus(
+  id: string,
+  patch: SoloPatch,
+): Promise<{ ok: true } | { ok: false; status?: number; error?: string }> {
+  const base = import.meta.env.VITE_API_BASE_URL;
+  if (!base) return { ok: false };
+  try {
+    const response = await fetch(
+      `${base.replace(/\/$/, "")}/api/solo/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(4000),
+        body: JSON.stringify(patch),
+      },
+    );
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      const error =
+        body &&
+        typeof body === "object" &&
+        "error" in body &&
+        typeof body.error === "string"
+          ? body.error
+          : undefined;
+      return { ok: false, status: response.status, error };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
 export const fitilhoApi = {
   guest: (displayName: string) =>
     post<JsonObject>("/api/auth/guest", { displayName }),
@@ -148,6 +181,7 @@ export const fitilhoApi = {
       "/api/solo",
       body,
     ),
+  updateSoloWithStatus,
   updateSolo: (id: string, patch: SoloPatch) =>
     request<JsonObject>(`/api/solo/${encodeURIComponent(id)}`, {
       method: "PATCH",

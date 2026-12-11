@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fitilhoApi } from "@engine";
 import { bookPayload, mergeShelves, notePayload, patchFor } from "./solo-sync";
 import type { PersonalBook, PersonalData } from "./model";
+import { saveRemoteEdit } from "./edit-book-sync";
 
 class SoloSyncError extends Error {}
 const storageKey = "fitilho.personal.v1";
@@ -268,6 +269,31 @@ export function useSoloSync(
     },
     [save, flush],
   );
+  const editBook = useCallback(
+    async (
+      next: PersonalBook,
+    ): Promise<
+      | { ok: true }
+      | { ok: false; status?: number; error: string; field?: "pages" | "form" }
+    > => {
+      const owner = user.current;
+      if (
+        !next.remoteId ||
+        !owner ||
+        next.syncOwner !== owner ||
+        !navigator.onLine
+      ) {
+        saveBook(next);
+        return { ok: true };
+      }
+      return saveRemoteEdit({
+        next,
+        patch: fitilhoApi.updateSoloWithStatus,
+        update: setBook,
+      });
+    },
+    [saveBook, setBook],
+  );
   const deleteBook = useCallback(
     (id: string) => {
       const current = dataRef.current;
@@ -295,5 +321,5 @@ export function useSoloSync(
     },
     [save, flushDeletions],
   );
-  return { data, save, saveBook, deleteBook, checkSession, logout };
+  return { data, save, saveBook, editBook, deleteBook, checkSession, logout };
 }

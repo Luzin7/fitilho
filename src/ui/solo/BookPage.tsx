@@ -1,13 +1,43 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Modal } from "@ui/components/Modal";
 import { QuoteCard } from "./QuoteCard";
 import { EditBook } from "./EditBook";
 import { statusLabels, type ReadingStatus, type PersonalNote } from "./model";
 import { MarginComposer, ReadingHero, ReadingRuler } from "./ReadingParts";
 import type { PersonalBook } from "./model";
 import { Rating } from "./Rating";
+export function DeleteBookDialog({
+  book,
+  close,
+  remove,
+}: {
+  book: PersonalBook;
+  close: () => void;
+  remove: () => void;
+}) {
+  return (
+    <Modal title="Excluir livro" onClose={close}>
+      <p>Remover "{book.title}" da sua estante?</p>
+      <p className="fit-muted">
+        {book.notes.length
+          ? `Isso também apagará ${book.notes.length} ${book.notes.length === 1 ? "anotação ligada" : "anotações ligadas"} a este livro. A ação não pode ser desfeita.`
+          : "Essa ação não pode ser desfeita."}
+      </p>
+      <div className="modal-actions">
+        <button className="fit-secondary" onClick={close}>
+          Cancelar
+        </button>
+        <button className="fit-danger-primary" onClick={remove}>
+          Excluir livro
+        </button>
+      </div>
+    </Modal>
+  );
+}
 export function BookPage({
   book,
   save,
+  edit,
   back,
   receipt,
   friends,
@@ -19,6 +49,12 @@ export function BookPage({
   readerName: string;
   book: PersonalBook;
   save: (book: PersonalBook) => void;
+  edit: (
+    book: PersonalBook,
+  ) => Promise<
+    | { ok: true }
+    | { ok: false; status?: number; field?: "pages" | "form"; error: string }
+  >;
   back: () => void;
   receipt: () => void;
   friends: () => void;
@@ -26,6 +62,27 @@ export function BookPage({
 }) {
   const [quote, setQuote] = useState<PersonalNote | null>(null);
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    function outside(event: MouseEvent) {
+      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menu.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }
+    }
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menuOpen]);
   function changeStatus(status: ReadingStatus) {
     const today = new Intl.DateTimeFormat("en-CA", {
       year: "numeric",
@@ -59,34 +116,71 @@ export function BookPage({
   }
   return (
     <main className="fit-main book-page">
-      <div className="fit-actions">
+      <div className="book-topbar">
         <button className="fit-link" onClick={back}>
           ← Estante
         </button>
-        <button className="fit-link" onClick={receipt}>
-          Gerar ficha 9:16
-        </button>
+        <div className="book-topbar-actions">
+          <button className="fit-link" onClick={receipt}>
+            Gerar ficha 9:16
+          </button>
+          <div className="book-menu" ref={menu}>
+            <button
+              className="book-menu-trigger"
+              aria-label="Opções do livro"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              ⋯
+            </button>
+            {menuOpen && (
+              <div className="book-menu-panel" role="menu">
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setEditing(true);
+                  }}
+                >
+                  Editar livro
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    friends();
+                  }}
+                >
+                  Levar para um clube
+                </button>
+                <button
+                  role="menuitem"
+                  className="book-delete"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setDeleting(true);
+                  }}
+                >
+                  Excluir livro
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
       <ReadingHero book={book} label="Sua leitura">
-        {book.editionLabel && <p>{book.editionLabel}</p>}
-        <div className="fit-actions">
-          <button className="fit-link" onClick={() => setEditing(true)}>
-            Editar livro
-          </button>
-          <button
-            className="fit-link"
-            onClick={() => {
-              if (
-                window.confirm("Excluir este livro e todas as anotações dele?")
-              )
-                remove();
-            }}
-          >
-            Excluir livro
-          </button>
-        </div>
-        <label className="reading-status">
-          Status{" "}
+        {book.editionLabel && (
+          <span className="book-edition">{book.editionLabel}</span>
+        )}
+        <Rating
+          value={book.rating}
+          onChange={(rating) => save({ ...book, rating })}
+        />
+      </ReadingHero>
+      <div className="reading-meta-bar">
+        <label className="reading-meta-field phase-field">
+          <span>Fase</span>
           <select
             value={book.status || "reading"}
             onChange={(event) =>
@@ -100,32 +194,27 @@ export function BookPage({
             ))}
           </select>
         </label>
-        <div className="reading-dates">
-          <label>
-            Início
+        {(book.status !== "want_to_read" || book.startedAt) && (
+          <label className="reading-meta-field">
+            <span>Início</span>
             <input
               type="date"
               value={book.startedAt?.slice(0, 10) || ""}
               onChange={(event) => changeDate("startedAt", event.target.value)}
             />
           </label>
-          <label>
-            Término
+        )}
+        {(book.status === "finished" || book.finishedAt) && (
+          <label className="reading-meta-field">
+            <span>Término</span>
             <input
               type="date"
               value={book.finishedAt?.slice(0, 10) || ""}
               onChange={(event) => changeDate("finishedAt", event.target.value)}
             />
           </label>
-        </div>
-        <Rating
-          value={book.rating}
-          onChange={(rating) => save({ ...book, rating })}
-        />
-        <button className="fit-link" onClick={friends}>
-          Levar para um clube
-        </button>
-      </ReadingHero>
+        )}
+      </div>
       <ReadingRuler
         page={book.currentPage}
         total={book.totalPages}
@@ -197,7 +286,14 @@ export function BookPage({
         )}
       </section>
       {editing && (
-        <EditBook book={book} save={save} close={() => setEditing(false)} />
+        <EditBook book={book} save={edit} close={() => setEditing(false)} />
+      )}
+      {deleting && (
+        <DeleteBookDialog
+          book={book}
+          close={() => setDeleting(false)}
+          remove={remove}
+        />
       )}
       {quote && (
         <QuoteCard
