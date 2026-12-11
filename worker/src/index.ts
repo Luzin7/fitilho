@@ -8,6 +8,8 @@ import { isbnBook } from './modules/books/book.service';
 import { member, wall, wallStatements } from './modules/clubs/club.service';
 import { fieldValue, soloBookPatch, soloFields, soloPatchRow, soloWriteStatements } from './modules/solo/solo.service';
 import type { SoloReadingRow } from './modules/solo/solo.service';
+import { calendarYear, checkInSolo, getSoloActivity, upsertReadingGoal } from './modules/activity/activity.service';
+import { getClubPulse, pulseLimit, recordClubProgressStatements } from './modules/clubs/pulse.service';
 
 type Env = {
   Bindings: {
@@ -277,6 +279,26 @@ app.post('/api/auth/logout', async c => {
   return c.json({ ok: true });
 });
 
+app.get('/api/solo/activity', async c => {
+  const year = calendarYear(c.req.query('year') ?? String(new Date().getUTCFullYear()));
+  if (year === null) return c.json({ error: 'Ano inválido.' }, 400);
+  return c.json(await getSoloActivity({ db: c.env.DB, userId: c.get('userId'), year }));
+});
+
+app.put('/api/goals/:year', async c => {
+  const year = calendarYear(c.req.param('year'));
+  if (year === null) return c.json({ error: 'Ano inválido.' }, 400);
+  const result = await upsertReadingGoal({ db: c.env.DB, userId: c.get('userId'), year, input: await body(c.req.raw) });
+  if ('error' in result) return c.json({ error: result.error }, result.status);
+  return c.json(result);
+});
+
+app.post('/api/solo/:id/check-in', async c => {
+  const result = await checkInSolo({ db: c.env.DB, userId: c.get('userId'), readingId: c.req.param('id'), input: await body(c.req.raw) });
+  if ('error' in result) return c.json({ error: result.error }, result.status);
+  return c.json(result.data, result.status);
+});
+
 app.get('/api/solo', async c => {
   const userId = c.get('userId');
   const records = await c.env.DB.prepare(SOLO_RECORDS_SQL).bind(userId).all<Record<string, unknown>>();
@@ -440,6 +462,12 @@ app.get('/api/clubs', async c => {
   })));
 });
 
+app.get('/api/clubs/pulse', async c => c.json(await getClubPulse({
+  db: c.env.DB,
+  userId: c.get('userId'),
+  limit: pulseLimit(c.req.query('limit')),
+})));
+
 app.get('/api/clubs/:id', async c => {
   const clubId = c.req.param('id');
   const userId = c.get('userId');
@@ -567,16 +595,18 @@ app.patch('/api/clubs/:id/progress', async c => {
   if (!m) return c.json({ error: 'Acesso negado.' }, 403);
   const input = await body(c.req.raw);
   if (!page(input.currentPage, m.total_pages)) return c.json({ error: 'Página inválida.' }, 400);
+  const timestamp = now();
   const result = await c.env.DB.batch([
-    c.env.DB.prepare(CLUB_PROGRESS_UPDATE_SQL).bind(input.currentPage, now(), clubId, userId),
+    ...recordClubProgressStatements({ db: c.env.DB, clubId, userId, bookId: m.active_book_id, newPage: input.currentPage, timestamp }),
+    c.env.DB.prepare(CLUB_PROGRESS_UPDATE_SQL).bind(input.currentPage, timestamp, clubId, userId),
     ...wallStatements(c.env.DB, { clubId, userId }),
   ]);
   return c.json({
     currentPage: input.currentPage,
     progressPercent: Math.floor(input.currentPage * 100 / m.total_pages),
     isNextBookVoteOpen: input.currentPage * 100 >= m.total_pages * 80,
-    unlocked: result[1].results,
-    lockedTeasers: result[2].results,
+    unlocked: result[3].results,
+    lockedTeasers: result[4].results,
   });
 });
 

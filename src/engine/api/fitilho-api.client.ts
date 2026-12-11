@@ -4,6 +4,14 @@ import type {
   NoteTone,
   ReactionKind,
 } from "@shared/types/club";
+import type {
+  ClubPulseResult,
+  ClubPulseResponse,
+  SoloActivityResponse,
+  SoloCheckInPayload,
+  SoloCheckInResponse,
+  RemoteReadingGoal,
+} from "@shared/types/activity";
 type JsonObject = Record<string, unknown>;
 export type SoloStatus = "want_to_read" | "reading" | "finished" | "abandoned";
 export interface RemoteSoloNote {
@@ -170,12 +178,44 @@ async function updateSoloWithStatus(
     return { ok: false };
   }
 }
+async function clubPulse(): Promise<ClubPulseResult> {
+  const base = import.meta.env.VITE_API_BASE_URL;
+  if (!base) return { ok: false, reason: "network_error" };
+  try {
+    const response = await fetch(
+      `${base.replace(/\/$/, "")}/api/clubs/pulse?limit=5`,
+      { credentials: "include", signal: AbortSignal.timeout(4000) },
+    );
+    if (response.status === 401) return { ok: false, reason: "unauthorized" };
+    if (!response.ok) return { ok: false, reason: "network_error" };
+    const data = (await response.json()) as ClubPulseResponse;
+    return { ok: true, ...data };
+  } catch {
+    return { ok: false, reason: "network_error" };
+  }
+}
 export const fitilhoApi = {
   guest: (displayName: string) =>
     post<JsonObject>("/api/auth/guest", { displayName }),
   me: () => request<UserSession>("/api/auth/me"),
   logout: () => post<JsonObject>("/api/auth/logout", {}),
   solo: () => request<RemoteSolo[]>("/api/solo"),
+  soloActivity: (year: number) =>
+    request<SoloActivityResponse>(`/api/solo/activity?year=${year}`),
+  checkInSolo: (id: string, body: SoloCheckInPayload) =>
+    post<SoloCheckInResponse>(
+      `/api/solo/${encodeURIComponent(id)}/check-in`,
+      body,
+    ),
+  saveGoal: (
+    year: number,
+    body: { targetBooks: number | null; targetPages?: number | null },
+  ) =>
+    request<{ goal: RemoteReadingGoal | null }>(`/api/goals/${year}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  clubPulse,
   createSolo: (body: { book: Book } & SoloPatch) =>
     post<{ id: string; bookId: string; currentPage: number }>(
       "/api/solo",

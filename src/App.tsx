@@ -8,6 +8,7 @@ import { Clubs } from "@ui/solo/Clubs";
 import { activateUpdate, usePwa } from "@ui/solo/pwa";
 import { LegalLinks, LegalPage, type LegalView } from "@ui/solo/LegalPage";
 import { useSoloSync } from "@ui/solo/use-solo-sync";
+import { todayLocalDate } from "@ui/solo/activity";
 import {
   emptyData,
   isPersonalData,
@@ -110,8 +111,19 @@ export default function App() {
   });
   const [initial] = useState(load);
   const [notice, setNotice] = useState(initial.error);
-  const { data, save, saveBook, editBook, deleteBook, checkSession, logout } =
-    useSoloSync(initial.data, setNotice);
+  const {
+    data,
+    save,
+    saveBook,
+    editBook,
+    deleteBook,
+    checkSession,
+    logout,
+    connected,
+    activeOwner,
+    checkInBook,
+    saveGoal,
+  } = useSoloSync(initial.data, setNotice);
   const [view, setView] = useState<View>(viewFromPath);
   const [active, setActive] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -242,8 +254,23 @@ export default function App() {
       <div id="conteudo">
         {view === "estante" && (
           <Library
-            name={data.name}
-            books={data.books}
+            data={data}
+            connected={connected}
+            activeOwner={activeOwner}
+            checkIn={checkInBook}
+            saveGoal={saveGoal}
+            openClubs={() => navigate("clubes")}
+            finish={(id) => {
+              const found = data.books.find((item) => item.id === id);
+              if (!found) return;
+              saveBook({
+                ...found,
+                status: "finished",
+                currentPage: found.totalPages,
+                finishedAt: todayLocalDate(),
+              });
+              open(id);
+            }}
             add={() => setAdding(true)}
             open={open}
             sample={sample}
@@ -368,7 +395,14 @@ export default function App() {
           </button>
         </div>
       )}
-      {adding && <AddBook close={() => setAdding(false)} add={add} />}
+      {adding && (
+        <AddBook
+          close={() => setAdding(false)}
+          add={add}
+          existingBooks={data.books}
+          openExisting={open}
+        />
+      )}
     </>
   );
 }

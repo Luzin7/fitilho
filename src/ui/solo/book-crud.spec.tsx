@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PhasePicker } from "./AddBook";
+import { AddBook, PhasePicker } from "./AddBook";
 import { DeleteBookDialog } from "./BookPage";
 import { EditActions } from "./EditBook";
 import { editError } from "./edit-book-sync";
@@ -27,6 +27,21 @@ const book: PersonalBook = {
 };
 
 describe("book controls", () => {
+  it("mantém a personalização fechada e os três campos essenciais fora dela", () => {
+    const html = renderToStaticMarkup(
+      <AddBook initialManual close={() => {}} add={() => {}} />,
+    );
+    const [essential, rest] = html.split('<details class="custom-fold">');
+    expect(rest).toBeDefined();
+    expect(essential).toContain("Título");
+    expect(essential).toContain("Autora ou autor");
+    expect(essential).toContain("Total de páginas");
+    expect(rest).toContain("Editora ou edição");
+    expect(rest).toContain("Fase da leitura");
+    expect(rest).toContain("Início");
+    expect(rest).not.toContain("Término");
+    expect(rest).toContain("Escolha a encadernação");
+  });
   it("marks Lendo as the selected phase", () => {
     const html = renderToStaticMarkup(
       <PhasePicker status="reading" onChange={() => {}} />,

@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fitilhoApi } from "@engine/api/fitilho-api.client";
 import type { RemoteSolo } from "@engine/api/fitilho-api.client";
 import type { PersonalBook } from "./model";
+import { checkInNotice, goalForOwner, ownerMatches } from "./activity";
 import {
   bookPayload,
   mapRemote,
   mergeShelves,
   missingLocalBooks,
   patchFor,
+  patchForRemote,
+  syncRemotePatch,
 } from "./solo-sync";
 
 const remote: RemoteSolo = {
@@ -46,6 +49,33 @@ const local: PersonalBook = {
   createdAt: "2026-01-01",
 };
 describe("sincronização da estante", () => {
+  it("isola atividade e meta ao trocar de conta", () => {
+    const logs = [{ syncOwner: "a", pages: 10 }, { syncOwner: "b", pages: 7 }];
+    expect(logs.filter((log) => ownerMatches(log, "a"))).toEqual([logs[0]]);
+    expect(logs.filter((log) => ownerMatches(log, "b"))).toEqual([logs[1]]);
+    expect(logs.filter((log) => ownerMatches(log, null))).toEqual([]);
+    const goals = {
+      "a:2026": { year: 2026, targetBooks: 12, updatedAt: "2026", syncOwner: "a" },
+      "b:2026": { year: 2026, targetBooks: 4, updatedAt: "2026", syncOwner: "b" },
+    };
+    expect(goalForOwner(goals, 2026, "a")?.targetBooks).toBe(12);
+    expect(goalForOwner(goals, 2026, "b")?.targetBooks).toBe(4);
+    expect(goalForOwner(goals, 2026, null)).toBeUndefined();
+  });
+  it("avisa sobre fila pendente mesmo com avanço positivo", () => {
+    expect(checkInNotice(true, 10)).toContain("sincronização pendente");
+    expect(checkInNotice(false, 10)).toContain("+10");
+  });
+  it("sincroniza progresso sem metadados inalterados e preserva edições", async () => {
+    const book = { ...mapRemote(remote), currentPage: 57, syncPending: true };
+    const update = vi.fn(async (_id: string, patch: ReturnType<typeof patchForRemote>) => !patch.book);
+    const synced = await syncRemotePatch({ book, remoteId: remote.id, remote, api: { updateSolo: update } });
+    expect(synced).toBe(true);
+    expect(update).toHaveBeenCalledWith(remote.id, expect.objectContaining({ currentPage: 57 }));
+    expect(update.mock.calls[0][1]).not.toHaveProperty("book");
+    expect(patchForRemote({ ...book, title: "Título editado" }, remote).book)
+      .toMatchObject({ title: "Título editado" });
+  });
   it("mapeia leitura e notas remotas", () => {
     expect(mapRemote(remote)).toMatchObject({
       id: "remote-1",

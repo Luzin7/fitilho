@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { todayLocalDate } from "./activity";
 import { searchBooks } from "@engine";
 import type { BookSearchResult, CoverThemeId } from "@shared/types/club";
 import { Cover } from "@ui/components/Cover";
@@ -62,6 +63,9 @@ export function AddBook({
   submitLabel = "Colocar na estante",
   showCurrentPage = true,
   showPitch = false,
+  existingBooks = [],
+  openExisting,
+  initialManual = false,
 }: {
   close: () => void;
   add: (book: PersonalBook, pitch?: string) => void;
@@ -69,22 +73,39 @@ export function AddBook({
   submitLabel?: string;
   showCurrentPage?: boolean;
   showPitch?: boolean;
+  existingBooks?: PersonalBook[];
+  openExisting?: (id: string) => void;
+  initialManual?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<BookSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [searchError, setSearchError] = useState(false);
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useState(initialManual);
+  const pagesInput = useRef<HTMLInputElement>(null);
+  const [missingPages, setMissingPages] = useState(false);
+  useEffect(() => {
+    if (manual && missingPages) pagesInput.current?.focus();
+  }, [manual, missingPages]);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [pages, setPages] = useState("");
-  const [current, setCurrent] = useState("1");
+  const [current, setCurrent] = useState("0");
   const [theme, setTheme] = useState<CoverThemeId>("risografia_terracota");
   const [error, setError] = useState("");
   const [pitch, setPitch] = useState("");
   const [status, setStatus] = useState<ReadingStatus>("reading");
   const [edition, setEdition] = useState("");
+  const [started, setStarted] = useState("");
+  const [finished, setFinished] = useState("");
+  const existing = existingBooks.find(
+    (book) =>
+      book.title.trim().toLocaleLowerCase("pt-BR") ===
+        title.trim().toLocaleLowerCase("pt-BR") &&
+      book.author.trim().toLocaleLowerCase("pt-BR") ===
+        author.trim().toLocaleLowerCase("pt-BR"),
+  );
   useEffect(() => {
     let active = true;
     if (query.trim().length < 3) {
@@ -123,6 +144,8 @@ export function AddBook({
     setTitle(book.title);
     setAuthor(book.author);
     setPages(book.totalPages ? String(book.totalPages) : "");
+    setEdition(book.publisher || "");
+    setMissingPages(!book.totalPages);
     setError("");
     setSearchError(false);
     setManual(true);
@@ -150,12 +173,7 @@ export function AddBook({
       setError("Confira título, autoria e páginas da edição.");
       return;
     }
-    const today = new Intl.DateTimeFormat("en-CA", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      timeZone: "America/Sao_Paulo",
-    }).format(new Date());
+    const today = todayLocalDate();
     add(
       {
         id: crypto.randomUUID(),
@@ -170,8 +188,12 @@ export function AddBook({
         ...(showCurrentPage
           ? {
               status,
-              ...(status !== "want_to_read" ? { startedAt: today } : {}),
-              ...(status === "finished" ? { finishedAt: today } : {}),
+              ...(status !== "want_to_read"
+                ? { startedAt: started || today }
+                : {}),
+              ...(status === "finished"
+                ? { finishedAt: finished || today }
+                : {}),
             }
           : {}),
       },
@@ -265,51 +287,21 @@ export function AddBook({
                 />
               </label>
               <label>
-                <span>
-                  Editora ou edição{" "}
-                  <span className="field-optional">(opcional)</span>
-                </span>
+                Total de páginas
                 <input
-                  maxLength={120}
-                  value={edition}
-                  onChange={(event) => setEdition(event.target.value)}
-                  placeholder="Ex.: Companhia das Letras"
+                  ref={pagesInput}
+                  required
+                  type="number"
+                  min="1"
+                  max="100000"
+                  value={pages}
+                  onChange={(event) => {
+                    setPages(event.target.value);
+                    if (event.target.value) setMissingPages(false);
+                  }}
                 />
+                {missingPages && <span className="field-hint">Informe o total de páginas desta edição.</span>}
               </label>
-              {showCurrentPage && (
-                <PhasePicker status={status} onChange={setStatus} />
-              )}
-              <div
-                className={`fit-form-pair ${!showCurrentPage || status === "finished" || status === "want_to_read" ? "single" : ""}`}
-              >
-                <label>
-                  Total de páginas
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    max="100000"
-                    value={pages}
-                    onChange={(event) => setPages(event.target.value)}
-                  />
-                </label>
-                {showCurrentPage &&
-                  (status === "reading" || status === "abandoned") && (
-                    <label>
-                      {status === "abandoned"
-                        ? "Parei na pág."
-                        : "Estou na pág."}
-                      <input
-                        required
-                        type="number"
-                        min="0"
-                        max={pages || 100000}
-                        value={current}
-                        onChange={(event) => setCurrent(event.target.value)}
-                      />
-                    </label>
-                  )}
-              </div>
               {showPitch && (
                 <label>
                   Por que ler?
@@ -320,21 +312,93 @@ export function AddBook({
                   />
                 </label>
               )}
-              <fieldset>
-                <legend>Escolha a encadernação</legend>
-                <div className="theme-swatches">
-                  {themes.map((item) => (
+              {existing && (
+                <div className="form-alert">
+                  Este livro já está na sua estante.{" "}
+                  {openExisting && (
                     <button
                       type="button"
-                      key={item.id}
-                      className={`swatch ${item.id}`}
-                      aria-label={item.label}
-                      aria-pressed={theme === item.id}
-                      onClick={() => setTheme(item.id)}
-                    />
-                  ))}
+                      className="fit-link"
+                      onClick={() => {
+                        close();
+                        openExisting(existing.id);
+                      }}
+                    >
+                      Abrir livro existente
+                    </button>
+                  )}
                 </div>
-              </fieldset>
+              )}
+              <details className="custom-fold">
+                <summary>
+                  Personalizar{" "}
+                  <span className="mono-meta">capa, editora, fase e datas</span>
+                </summary>
+                <div className="fit-form">
+                  <label>
+                    Editora ou edição{" "}
+                    <input
+                      maxLength={120}
+                      value={edition}
+                      onChange={(event) => setEdition(event.target.value)}
+                      placeholder="Ex.: Companhia das Letras"
+                    />
+                  </label>
+                  {showCurrentPage && (
+                    <PhasePicker status={status} onChange={setStatus} />
+                  )}
+                  {showCurrentPage &&
+                    (status === "reading" || status === "abandoned") && (
+                      <label>
+                        {status === "abandoned"
+                          ? "Parei na pág."
+                          : "Estou na pág."}
+                        <input
+                          type="number"
+                          min="0"
+                          max={pages || 100000}
+                          value={current}
+                          onChange={(event) => setCurrent(event.target.value)}
+                        />
+                      </label>
+                    )}
+                  {showCurrentPage && (
+                    <label>
+                      Início
+                      <input
+                        type="date"
+                        value={started}
+                        onChange={(event) => setStarted(event.target.value)}
+                      />
+                    </label>
+                  )}
+                  {showCurrentPage && status === "finished" && (
+                    <label>
+                      Término
+                      <input
+                        type="date"
+                        value={finished}
+                        onChange={(event) => setFinished(event.target.value)}
+                      />
+                    </label>
+                  )}
+                  <fieldset>
+                    <legend>Escolha a encadernação</legend>
+                    <div className="theme-swatches">
+                      {themes.map((item) => (
+                        <button
+                          type="button"
+                          key={item.id}
+                          className={`swatch ${item.id}`}
+                          aria-label={item.label}
+                          aria-pressed={theme === item.id}
+                          onClick={() => setTheme(item.id)}
+                        />
+                      ))}
+                    </div>
+                  </fieldset>
+                </div>
+              </details>
               {error && (
                 <p className="form-alert" role="alert">
                   {error}
@@ -344,11 +408,16 @@ export function AddBook({
                 <button
                   type="button"
                   className="fit-link"
-                  onClick={() => setManual(false)}
+                  onClick={() => {
+                    setMissingPages(false);
+                    setManual(false);
+                  }}
                 >
                   Voltar à busca
                 </button>
-                <button className="fit-primary">{submitLabel}</button>
+                <button className="fit-primary">
+                  {existing ? "Adicionar mesmo assim" : submitLabel}
+                </button>
               </div>
             </form>
           )}

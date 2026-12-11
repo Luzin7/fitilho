@@ -85,6 +85,35 @@ export function bookPayload(book: PersonalBook) {
     coverTheme: book.theme,
   };
 }
+export function patchForRemote(book: PersonalBook, remote: RemoteSolo): SoloPatch {
+  const patch = patchFor(book);
+  const localBook = bookPayload(book);
+  const remoteBook = remote.book;
+  if (
+    localBook.title !== remoteBook.title ||
+    localBook.author !== remoteBook.author ||
+    localBook.totalPages !== remoteBook.totalPages ||
+    localBook.coverTheme !== remoteBook.coverTheme ||
+    localBook.editionLabel !== (remoteBook.editionLabel || "")
+  ) return patch;
+  const { book: _book, ...progress } = patch;
+  return progress;
+}
+export async function syncRemotePatch({
+  book,
+  remoteId,
+  api,
+  remote,
+}: {
+  book: PersonalBook;
+  remoteId: string;
+  remote?: RemoteSolo;
+  api: {
+    updateSolo: (id: string, patch: SoloPatch) => Promise<unknown>;
+  };
+}): Promise<boolean> {
+  return Boolean(await api.updateSolo(remoteId, remote ? patchForRemote(book, remote) : patchFor(book)));
+}
 function sameNote({ a, b }: { a: PersonalNote; b: PersonalNote }) {
   return (
     a.page === b.page &&

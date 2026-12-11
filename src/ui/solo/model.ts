@@ -1,3 +1,4 @@
+import type { ActivityLog, ReadingGoal } from "./activity";
 import type { CoverThemeId } from "@shared/types/club";
 import type { BookRating } from "@shared/types/receipt";
 export type Tone = "Trecho" | "Reflexão" | "Virada" | "Sorriso" | "Tocou fundo";
@@ -42,6 +43,8 @@ export interface PersonalData {
   name: string;
   theme: "day" | "night";
   books: PersonalBook[];
+  progressLogs?: ActivityLog[];
+  goals?: Record<string, ReadingGoal>;
   deletedSoloIds?: string[];
   deletedSoloOwners?: Record<string, string>;
 }
@@ -58,6 +61,34 @@ export const tones: Tone[] = [
   "Sorriso",
   "Tocou fundo",
 ];
+function isActivityLog(value: ActivityLog): boolean {
+  return (
+    Boolean(value) &&
+    typeof value.id === "string" &&
+    (value.bookId === null || typeof value.bookId === "string") &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value.localDate) &&
+    Number.isSafeInteger(value.fromPage) &&
+    Number.isSafeInteger(value.toPage) &&
+    Number.isSafeInteger(value.pagesDelta) &&
+    typeof value.recordedAt === "string" &&
+    (value.noteId === undefined || typeof value.noteId === "string")
+  );
+}
+function isGoal(goal: ReadingGoal): boolean {
+  return (
+    Boolean(goal) &&
+    Number.isInteger(goal.year) &&
+    (goal.targetBooks === null ||
+      (Number.isInteger(goal.targetBooks) &&
+        goal.targetBooks >= 1 &&
+        goal.targetBooks <= 1000)) &&
+    (goal.targetPages == null ||
+      (Number.isInteger(goal.targetPages) &&
+        goal.targetPages >= 1 &&
+        goal.targetPages <= 500000)) &&
+    typeof goal.updatedAt === "string"
+  );
+}
 export function isPersonalData(value: unknown): value is PersonalData {
   if (!value || typeof value !== "object") return false;
   const data = value as PersonalData;
@@ -69,6 +100,20 @@ export function isPersonalData(value: unknown): value is PersonalData {
     (data.deletedSoloIds !== undefined &&
       (!Array.isArray(data.deletedSoloIds) ||
         !data.deletedSoloIds.every((id) => typeof id === "string")))
+  )
+    return false;
+  if (
+    data.progressLogs !== undefined &&
+    (!Array.isArray(data.progressLogs) ||
+      !data.progressLogs.every(isActivityLog))
+  )
+    return false;
+  if (
+    data.goals !== undefined &&
+    (!data.goals ||
+      typeof data.goals !== "object" ||
+      Array.isArray(data.goals) ||
+      !Object.values(data.goals).every(isGoal))
   )
     return false;
   if (
