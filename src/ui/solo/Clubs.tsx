@@ -11,6 +11,10 @@ import { ClubVoting } from "./ClubVoting";
 import type { BookCandidate, ReadingClub } from "@shared/types/club";
 import { Cover } from "@ui/components/Cover";
 import { Modal } from "@ui/components/Modal";
+import { ClubCompass } from "./ClubCompass";
+import { ClubPulseFeed } from "./ClubPulseFeed";
+import { QuickCheckinModal } from "./HomeActivity";
+import type { ClubMemberProgress } from "@shared/types/activity";
 import {
   LockedNote,
   MarginComposer,
@@ -32,6 +36,9 @@ type Club = {
   milestone?: { targetPage: number; targetDate: string } | null;
   candidates?: BookCandidate[];
   history?: Array<{ book: PersonalBook; notes: LocalNote[] }>;
+  membersProgress?: ClubMemberProgress[];
+  membersCount?: number;
+  lockedNotesAheadCount?: number;
 };
 type LocalNote = { id: string; page: number; body: string; tone?: NoteTone };
 const apiEnabled = Boolean(import.meta.env.VITE_API_BASE_URL);
@@ -102,6 +109,11 @@ function clubBook(book: PersonalBook) {
     editionLabel: "Minha edição",
   };
 }
+function milestoneText(page: number, target: number): string {
+  if (page >= target) return "Marco alcançado.";
+  const remaining = target - page;
+  return `${remaining === 1 ? "Falta" : "Faltam"} ${remaining} ${remaining === 1 ? "página" : "páginas"} para o marco.`;
+}
 function ClubWall({
   club,
   update,
@@ -109,12 +121,16 @@ function ClubWall({
   back,
   onSyncBookToShelf,
   initialTab,
+  onLeave,
+  onSyncClubProgress,
 }: {
   initialTab: "notes" | "vote";
   club: Club;
   update: (club: Club) => boolean;
   notify: (text: string) => void;
   back: () => void;
+  onLeave: () => void;
+  onSyncClubProgress: (book: Club["book"], page: number) => void;
   onSyncBookToShelf: (
     book: Pick<
       PersonalBook,
@@ -123,6 +139,18 @@ function ClubWall({
   ) => void;
 }) {
   const [targetPage, setTargetPage] = useState("");
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [checkInOpen, setCheckInOpen] = useState(false);
+  const [pulseVersion, setPulseVersion] = useState(0);
+  const [detailVersion, setDetailVersion] = useState(0);
+  const [summary, setSummary] = useState({
+    membersProgress: club.membersProgress,
+    membersCount: club.membersCount,
+    lockedNotesAheadCount: club.lockedNotesAheadCount,
+  });
+  const [localFilter, setLocalFilter] = useState<"all" | "notes" | "locked">(
+    "all",
+  );
   const [targetDate, setTargetDate] = useState("");
   const [milestone, setMilestone] = useState(club.milestone || null);
   const [tab, setTab] = useState<"notes" | "vote">(initialTab);
@@ -155,11 +183,16 @@ function ClubWall({
       if (Array.isArray(detail.candidates))
         setCandidateCount(detail.candidates.length);
       setMilestone(detail.milestone || null);
+      setSummary({
+        membersProgress: detail.membersProgress,
+        membersCount: detail.membersCount,
+        lockedNotesAheadCount: detail.lockedNotesAheadCount,
+      });
     });
     return () => {
       active = false;
     };
-  }, [club.id, notify]);
+  }, [club.id, notify, detailVersion]);
   useEffect(() => {
     let active = true;
     if (apiEnabled)
@@ -186,17 +219,24 @@ function ClubWall({
       const result = await fitilhoApi.progress(club.id, page);
       if (!result) {
         notify("Não foi possível atualizar a página.");
-        return;
+        return false;
       }
       setWall(result);
     }
-    update({ ...club, current_page: page });
+    if (!update({ ...club, current_page: page })) return false;
+    if (apiEnabled) setDetailVersion((value) => value + 1);
+    if (page > club.current_page) onSyncClubProgress(club.book, page);
+    return true;
   }
-  async function save(body: string, tone: Tone | null): Promise<boolean> {
+  async function save(
+    body: string,
+    tone: Tone | null,
+    page = club.current_page,
+  ): Promise<boolean> {
     const mapped = toneOptions.find(([, label]) => label === tone)?.[0];
     if (apiEnabled) {
       const result = await fitilhoApi.clubNote(club.id, {
-        page: club.current_page,
+        page,
         body,
         ...(mapped ? { tone: mapped } : {}),
       });
@@ -207,15 +247,17 @@ function ClubWall({
       const next = await fitilhoApi.wall(club.id);
       if (next) setWall(next);
       if (!next) notify("Nota guardada; não foi possível atualizar o mural.");
+      setPulseVersion((value) => value + 1);
       return true;
     }
     return update({
       ...club,
+      current_page: page,
       notes: [
         ...notes,
         {
           id: crypto.randomUUID(),
-          page: club.current_page,
+          page,
           body,
           ...(mapped ? { tone: mapped } : {}),
         },
@@ -286,15 +328,29 @@ function ClubWall({
         <button className="fit-link" onClick={back}>
           ← Voltar aos clubes
         </button>
-        {apiEnabled && club.invite_code && (
-          <button className="fit-link" onClick={() => void copy()}>
-            Copiar convite
+        <div className="club-header-actions">
+          {apiEnabled && club.invite_code && (
+            <button className="fit-link" onClick={() => void copy()}>
+              Copiar convite
+            </button>
+          )}
+          <button className="fit-link" onClick={() => setLeaveOpen(true)}>
+            Sair do clube
           </button>
-        )}
+        </div>
       </div>
       {club.book && (
         <>
           <ReadingHero book={club.book} label={club.name} />
+          <button className="fit-primary" onClick={() => setCheckInOpen(true)}>
+            + Página
+          </button>
+          <ClubCompass
+            page={club.current_page}
+            total={club.book.totalPages}
+            members={summary.membersProgress}
+            count={summary.membersCount}
+          />
           <section className="milestone">
             <details>
               <summary>
@@ -304,11 +360,7 @@ function ClubWall({
                   : "· opcional"}
               </summary>
               {milestone && (
-                <p>
-                  {club.current_page >= milestone.targetPage
-                    ? "Marco alcançado."
-                    : `${milestone.targetPage - club.current_page === 1 ? "Falta" : "Faltam"} ${milestone.targetPage - club.current_page} ${milestone.targetPage - club.current_page === 1 ? "página" : "páginas"} para o marco.`}
-                </p>
+                <p>{milestoneText(club.current_page, milestone.targetPage)}</p>
               )}
               <div className="fit-actions">
                 <label>
@@ -373,6 +425,8 @@ function ClubWall({
           onPromote={(book) => {
             onSyncBookToShelf(book);
             setMilestone(null);
+            setDetailVersion((value) => value + 1);
+            setPulseVersion((value) => value + 1);
             setWall(null);
             setTab("notes");
             if (apiEnabled) void fitilhoApi.wall(club.id).then(setWall);
@@ -406,53 +460,118 @@ function ClubWall({
           <MarginComposer
             page={club.current_page}
             allowQuote={false}
-            onSave={save}
+            onSave={(body, tone) => save(body, tone)}
           />
-          <section className="timeline">
-            <div className="fit-section">
-              <h2>Anotações do clube</h2>
-            </div>
-            {unlocked.length === 0 && locked.length === 0 && (
-              <p>
-                Marque sua página atual, deixe a primeira nota e compartilhe o
-                convite.
-              </p>
-            )}
-            {unlocked.map((note) => (
-              <article
-                className={
-                  revealed &&
-                  Number(note.page) > revealed.from &&
-                  Number(note.page) <= revealed.to
-                    ? "is-newly-unlocked"
-                    : undefined
-                }
-                key={String(note.id)}
-              >
-                <small>pág. {String(note.page)}</small>
-                <p>{String(note.body)}</p>
-                <div className="tone-row">
-                  {reactions.map(([id, label]) => (
-                    <button
-                      className="tone"
-                      key={id}
-                      onClick={() => void react(String(note.id), id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </article>
-            ))}
-            {locked.map((note, index) => (
-              <LockedNote
-                key={`${note.page}-${index}`}
-                page={note.page}
-                count={note.count}
-              />
-            ))}
-          </section>
+          {apiEnabled ? (
+            <ClubPulseFeed
+              id={club.id}
+              page={club.current_page}
+              version={pulseVersion}
+            />
+          ) : (
+            <section className="timeline">
+              <div className="fit-section">
+                <h2>Anotações do clube</h2>
+              </div>
+              <div className="club-pulse-filters">
+                {(
+                  [
+                    ["all", "Tudo"],
+                    ["notes", "Só notas"],
+                    ["locked", "Trancadas"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    className="tone"
+                    aria-pressed={localFilter === value}
+                    onClick={() => setLocalFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {unlocked.length === 0 && locked.length === 0 && (
+                <p>
+                  Marque sua página atual, deixe a primeira nota e compartilhe o
+                  convite.
+                </p>
+              )}
+              {(localFilter === "locked" ? [] : unlocked).map((note) => (
+                <article
+                  className={
+                    revealed &&
+                    Number(note.page) > revealed.from &&
+                    Number(note.page) <= revealed.to
+                      ? "is-newly-unlocked"
+                      : undefined
+                  }
+                  key={String(note.id)}
+                >
+                  <small>pág. {String(note.page)}</small>
+                  <p>{String(note.body)}</p>
+                  <div className="tone-row">
+                    {reactions.map(([id, label]) => (
+                      <button
+                        className="tone"
+                        key={id}
+                        onClick={() => void react(String(note.id), id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </article>
+              ))}
+              {(localFilter === "notes" ? [] : locked).map((note, index) => (
+                <LockedNote
+                  key={`${note.page}-${index}`}
+                  page={note.page}
+                  count={note.count}
+                />
+              ))}
+            </section>
+          )}
         </>
+      )}
+      {leaveOpen && (
+        <Modal title="Sair do clube" onClose={() => setLeaveOpen(false)}>
+          <p>
+            Você deixará de participar deste clube. As anotações compartilhadas
+            permanecem no clube.
+          </p>
+          <div className="modal-actions">
+            <button
+              className="fit-secondary"
+              onClick={() => setLeaveOpen(false)}
+            >
+              Cancelar
+            </button>
+            <button className="fit-primary" onClick={onLeave}>
+              Sair do clube
+            </button>
+          </div>
+        </Modal>
+      )}
+      {checkInOpen && club.book && (
+        <QuickCheckinModal
+          showFinishPrompt={false}
+          publicNote
+          book={{
+            ...club.book,
+            id: club.id,
+            currentPage: club.current_page,
+            notes: [],
+            createdAt: "",
+          }}
+          close={() => setCheckInOpen(false)}
+          finish={() => setCheckInOpen(false)}
+          checkIn={async (page, body) => {
+            if (!(await progress(page))) return false;
+            if (!body) return true;
+            return save(body, null, page);
+          }}
+        />
       )}
     </main>
   );
@@ -464,11 +583,13 @@ export function Clubs({
   requestedBook,
   clearRequestedBook,
   onLogin,
+  onSyncClubProgress,
 }: {
   onLogin: () => void;
   requestedBook: PersonalBook | null;
   clearRequestedBook: () => void;
   name: string;
+  onSyncClubProgress: (book: Club["book"], page: number) => void;
   notify: (value: string) => void;
   onSyncBookToShelf: (
     book: Pick<
@@ -498,13 +619,21 @@ export function Clubs({
   const [guestName, setGuestName] = useState(name);
   const [session, setSession] = useState(false);
   const [loading, setLoading] = useState(apiEnabled);
+  const [loadError, setLoadError] = useState(false);
   async function refresh(): Promise<Club[]> {
-    const result = await fitilhoApi.clubs();
-    if (!result) {
+    const result = await fitilhoApi.clubsResult();
+    if (!result.ok) {
+      if (result.reason === "unauthorized") {
+        setSession(false);
+        setLoadError(false);
+        return [];
+      }
+      setLoadError(true);
       notify("Não foi possível carregar os clubes.");
       return [];
     }
-    const next = remoteClubs(result);
+    setLoadError(false);
+    const next = remoteClubs(result.data);
     setClubs(next);
     return next;
   }
@@ -515,9 +644,12 @@ export function Clubs({
       if (!live) return;
       setSession(Boolean(user));
       if (user) {
-        const list = await fitilhoApi.clubs();
-        if (live && list) setClubs(remoteClubs(list));
-        if (live && !list) notify("Não foi possível carregar os clubes.");
+        const list = await fitilhoApi.clubsResult();
+        if (live && list.ok) setClubs(remoteClubs(list.data));
+        if (live && !list.ok && list.reason === "unauthorized")
+          setSession(false);
+        if (live && !list.ok && list.reason !== "unauthorized")
+          setLoadError(true);
       }
       if (live) setLoading(false);
     });
@@ -694,9 +826,26 @@ export function Clubs({
         club={selected}
         update={update}
         notify={notify}
-        back={() => setActive("")}
+        back={() => {
+          setActive("");
+          if (apiEnabled) void refresh();
+        }}
         onSyncBookToShelf={onSyncBookToShelf}
         initialTab={targetTab}
+        onSyncClubProgress={onSyncClubProgress}
+        onLeave={() =>
+          void (async () => {
+            if (apiEnabled && !(await fitilhoApi.leaveClub(selected.id))) {
+              notify("Não foi possível sair do clube.");
+              return;
+            }
+            const next = clubs.filter((club) => club.id !== selected.id);
+            if (!apiEnabled && !persist(next)) return;
+            setClubs(next);
+            setActive("");
+            notify("Você saiu do clube.");
+          })()
+        }
       />
     );
   return (
@@ -706,7 +855,14 @@ export function Clubs({
       {loading && <p role="status">Carregando…</p>}
       {apiEnabled && !loading && !session && (
         <section className="fit-empty fit-form">
-          <h2>Entrar como convidado</h2>
+          <h2>Leia no mesmo compasso, sem spoilers</h2>
+          <a
+            className="fit-primary"
+            href={`${import.meta.env.VITE_API_BASE_URL.replace(/\/$/, "")}/api/auth/google`}
+          >
+            Entrar com Google
+          </a>
+          <p>ou entre com apelido</p>
           <label>
             Nome ou apelido
             <input
@@ -716,7 +872,7 @@ export function Clubs({
             />
           </label>
           <button
-            className="fit-primary"
+            className="fit-secondary"
             disabled={!guestName.trim()}
             onClick={() => void guest()}
           >
@@ -740,18 +896,20 @@ export function Clubs({
               precisam de conexão.
             </p>
           )}
-          {clubs.length === 0 && <p>Comece um clube para ler junto.</p>}
+          {loadError && (
+            <div className="form-alert" role="alert">
+              Não foi possível carregar os clubes.{" "}
+              <button className="fit-link" onClick={() => void refresh()}>
+                Tentar novamente
+              </button>
+            </div>
+          )}
+          {!loadError && clubs.length === 0 && (
+            <p>Comece um clube para ler junto.</p>
+          )}
           <div className="club-cards">
             {clubs.map((club) => (
-              <button
-                className="club-card-entry"
-                key={club.id}
-                onClick={() => {
-                  setTargetTab("notes");
-                  setActive(club.id);
-                  window.scrollTo(0, 0);
-                }}
-              >
+              <article className="club-card-entry" key={club.id}>
                 {club.book && (
                   <Cover
                     title={club.book.title}
@@ -759,24 +917,48 @@ export function Clubs({
                     theme={club.book.theme}
                   />
                 )}
-                <span>
-                  <strong>{club.name}</strong>
-                  <span>{club.book?.title}</span>
-                  <span>
-                    Você está na pág. {club.current_page}
-                    {club.book ? ` de ${club.book.totalPages}` : ""}
-                  </span>
+                <div className="club-card-content">
+                  <div className="club-card-heading">
+                    <strong>{club.name}</strong>
+                    <span>{club.book?.title}</span>
+                  </div>
                   {club.book && (
-                    <span className="shelf-track">
-                      <i
-                        style={{
-                          width: `${(club.current_page / club.book.totalPages) * 100}%`,
-                        }}
-                      />
-                    </span>
+                    <ClubCompass
+                      page={club.current_page}
+                      total={club.book.totalPages}
+                      members={club.membersProgress}
+                      count={club.membersCount}
+                    />
                   )}
-                </span>
-              </button>
+                  <div className="club-card-footer">
+                  <small>
+                    {club.lockedNotesAheadCount
+                      ? `${club.lockedNotesAheadCount} ${club.lockedNotesAheadCount === 1 ? "nota trancada" : "notas trancadas"} à frente`
+                      : "Sem novidades hoje"}
+                  </small>
+                  {club.milestone && (
+                    <small>
+                      Marco · pág. {club.milestone.targetPage} até{" "}
+                      {club.milestone.targetDate
+                        .split("-")
+                        .reverse()
+                        .slice(0, 2)
+                        .join("/")}
+                    </small>
+                  )}
+                  <button
+                    className="fit-secondary"
+                    onClick={() => {
+                      setTargetTab("notes");
+                      setActive(club.id);
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    Abrir clube
+                  </button>
+                  </div>
+                </div>
+              </article>
             ))}
           </div>
         </>

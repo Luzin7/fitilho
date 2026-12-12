@@ -1121,3 +1121,76 @@ it('rejects a progress-log id already owned by a different user', async () => {
   expect((await request(`/api/solo/${b.id}/check-in`, 'POST', payload, bia)).status).toBe(409);
   expect(await (await request(`/api/solo/${a.id}/check-in`, 'POST', payload, ana)).json()).toMatchObject({ duplicate: true, currentPage: 0, log: { pagesDelta: 5 } });
 });
+
+it('summarizes clubs and filters their pulse without leaking locked notes', async () => {
+  const owner = await guest('Ana');
+  const reader = await guest('Bia');
+  const outsider = await guest('Cris');
+  const c = await club(owner);
+  await request(`/api/clubs/join/${c.inviteCode}`, 'POST', {}, reader);
+  await request(`/api/clubs/${c.id}/progress`, 'PATCH', { currentPage: 80 }, owner);
+  await request(`/api/clubs/${c.id}/notes`, 'POST', { page: 72, body: 'segredo exclusivo', tone: 'virada' }, owner);
+  const list = await (await request('/api/clubs', 'GET', undefined, reader)).json() as Array<Record<string, unknown>>;
+  expect(list[0]).toMatchObject({ membersCount: 2, minMemberPage: 0, maxMemberPage: 80, lockedNotesAheadCount: 1 });
+  const detail = await (await request(`/api/clubs/${c.id}`, 'GET', undefined, reader)).json() as Record<string, unknown>;
+  expect(detail).toMatchObject({ inviteCode: c.inviteCode, myRole: 'member', membersCount: 2 });
+  for (const filter of ['all', 'notes', 'locked']) {
+    const response = await request(`/api/clubs/${c.id}/pulse?filter=${filter}`, 'GET', undefined, reader);
+    const data = await response.json() as { counts: unknown; items: Array<Record<string, unknown>> };
+    expect(data.counts).toEqual({ unlockedNotes: 0, lockedNotes: 1 });
+    const locked = data.items.find(item => item.locked === true)!;
+    expect(locked).toBeDefined();
+    expect(locked).not.toHaveProperty('body');
+    expect(locked).not.toHaveProperty('tone');
+    expect(locked).not.toHaveProperty('quote');
+  }
+  expect((await request(`/api/clubs/${c.id}/pulse`, 'GET', undefined, outsider)).status).toBe(403);
+  expect((await request(`/api/clubs/${c.id}/pulse?filter=invalid`, 'GET', undefined, reader)).status).toBe(400);
+});
+
+it('updates profile and leaves with owner succession and archival', async () => {
+  const owner = await guest('Ana');
+  const reader = await guest('Bia');
+  const c = await club(owner);
+  await request(`/api/clubs/join/${c.inviteCode}`, 'POST', {}, reader);
+  expect((await request('/api/me', 'PATCH', { displayName: '  Bianca  ' }, reader)).status).toBe(200);
+  expect((await request('/api/me', 'PATCH', { displayName: '  ' }, reader)).status).toBe(400);
+  expect((await request(`/api/clubs/${c.id}/members/me`, 'DELETE', undefined, owner)).status).toBe(200);
+  const detail = await (await request(`/api/clubs/${c.id}`, 'GET', undefined, reader)).json() as Record<string, unknown>;
+  expect(detail.myRole).toBe('owner');
+  expect((await request(`/api/clubs/${c.id}/members/me`, 'DELETE', undefined, reader)).status).toBe(200);
+  expect((await request(`/api/clubs/${c.id}/members/me`, 'DELETE', undefined, reader)).status).toBe(404);
+  expect(database.prepare('SELECT archived_at FROM clubs WHERE id=?').get(c.id)?.archived_at).toBeTruthy();
+});
+
+it('shows reactions only after unlocking and locks again on retreat', async () => {
+  const owner = await guest('Ana');
+  const reader = await guest('Bia');
+  const c = await club(owner);
+  await request(`/api/clubs/join/${c.inviteCode}`, 'POST', {}, reader);
+  await request(`/api/clubs/${c.id}/progress`, 'PATCH', { currentPage: 80 }, owner);
+  const note = await (await request(`/api/clubs/${c.id}/notes`, 'POST', { page: 40, body: 'texto aberto', tone: 'reflexao' }, owner)).json() as { id: string };
+  await request(`/api/clubs/${c.id}/progress`, 'PATCH', { currentPage: 50 }, reader);
+  await request(`/api/clubs/${c.id}/notes/${note.id}/react`, 'POST', { kind: 'marquei' }, reader);
+  const open = await (await request(`/api/clubs/${c.id}/pulse?filter=notes`, 'GET', undefined, reader)).json() as { counts: unknown; items: Array<Record<string, unknown>> };
+  expect(open.counts).toEqual({ unlockedNotes: 1, lockedNotes: 0 });
+  expect(open.items[0]).toMatchObject({ locked: false, body: 'texto aberto', reactions: { senti_igual: 0, boa_leitura: 0, marquei: 1 }, myReactions: ['marquei'] });
+  await request(`/api/clubs/${c.id}/progress`, 'PATCH', { currentPage: 20 }, reader);
+  const locked = await (await request(`/api/clubs/${c.id}/pulse?filter=locked`, 'GET', undefined, reader)).json() as { counts: unknown; items: Array<Record<string, unknown>> };
+  expect(locked.counts).toEqual({ unlockedNotes: 0, lockedNotes: 1 });
+  expect(locked.items[0]).not.toHaveProperty('reactions');
+  expect(locked.items[0]).not.toHaveProperty('body');
+});
+
+it('removes ordinary member votes without transferring ownership', async () => {
+  const owner = await guest('Ana');
+  const reader = await guest('Bia');
+  const c = await club(owner);
+  await request(`/api/clubs/join/${c.inviteCode}`, 'POST', {}, reader);
+  const candidate = await (await request(`/api/clubs/${c.id}/candidates`, 'POST', { title: 'Outro', author: 'Autora', totalPages: 100 }, owner)).json() as { id: string };
+  expect((await request(`/api/clubs/${c.id}/candidates/${candidate.id}/vote`, 'POST', {}, reader)).status).toBe(200);
+  expect((await request(`/api/clubs/${c.id}/members/me`, 'DELETE', undefined, reader)).status).toBe(200);
+  expect(database.prepare('SELECT COUNT(*) AS count FROM candidate_votes WHERE candidate_id=?').get(candidate.id)?.count).toBe(0);
+  const detail = await (await request(`/api/clubs/${c.id}`, 'GET', undefined, owner)).json() as Record<string, unknown>;
+  expect(detail).toMatchObject({ myRole: 'owner', membersCount: 1 });
+});

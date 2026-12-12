@@ -313,11 +313,26 @@ export default function App() {
             requestedBook={clubBook}
             clearRequestedBook={() => setClubBook(null)}
             onSyncBookToShelf={syncClubBook}
+            onSyncClubProgress={(clubBook, page) => {
+              if (!clubBook) return;
+              const found = data.books.find(
+                (item) =>
+                  item.title.trim().toLocaleLowerCase("pt-BR") ===
+                    clubBook.title.trim().toLocaleLowerCase("pt-BR") &&
+                  item.author.trim().toLocaleLowerCase("pt-BR") ===
+                    clubBook.author.trim().toLocaleLowerCase("pt-BR"),
+              );
+              if (found && page > found.currentPage && page <= found.totalPages)
+                void checkInBook({ id: found.id, page, body: "" });
+            }}
           />
         )}{" "}
         {view === "perfil" && (
           <Profile
             data={data}
+            activeOwner={activeOwner}
+            saveGoal={saveGoal}
+            openLibrary={() => navigate("estante")}
             save={save}
             notify={setNotice}
             onLogin={checkSession}

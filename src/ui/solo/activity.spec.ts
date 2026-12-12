@@ -35,3 +35,41 @@ it("floors each day's regressions without subtracting earlier days", () => {
     today: true,
   });
 });
+
+it("distribui páginas por mês e limita a retrospectiva a dezembro", async () => {
+  const { computeMonthlyPages, isRetrospectiveSeason, computeProfileMemory } =
+    await import("./activity");
+  const days = { "2026-01-02": 20, "2026-12-15": 8, "2025-12-15": 100 };
+  const months = computeMonthlyPages(days, 2026);
+  expect(months).toHaveLength(12);
+  expect(months.reduce((a, b) => a + b, 0)).toBe(28);
+  expect(isRetrospectiveSeason("2026-12-01")).toBe(true);
+  expect(isRetrospectiveSeason("2026-12-31")).toBe(true);
+  expect(isRetrospectiveSeason("2027-01-01")).toBe(false);
+  expect(isRetrospectiveSeason("2026-11-30")).toBe(false);
+  const base = {
+    id: "a",
+    title: "A",
+    author: "B",
+    totalPages: 100,
+    currentPage: 100,
+    theme: "sebo_creme" as const,
+    notes: [],
+    createdAt: "2026-01-01",
+  };
+  const stats = computeProfileMemory(
+    [
+      { ...base, status: "finished", finishedAt: "2026-01-02", rating: 4 },
+      { ...base, id: "b", status: "want_to_read", totalPages: 1000 },
+    ],
+    days,
+    2026,
+  );
+  expect(stats).toMatchObject({
+    finishedYear: 1,
+    finishedTotal: 1,
+    pages: 28,
+    average: 4,
+    longest: { totalPages: 100 },
+  });
+});

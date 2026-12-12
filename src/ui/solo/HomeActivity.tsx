@@ -18,11 +18,15 @@ export function QuickCheckinModal({
   close,
   checkIn,
   finish,
+  showFinishPrompt = true,
+  publicNote = false,
 }: {
   book: PersonalBook;
   close: () => void;
   checkIn: (page: number, body: string) => Promise<boolean>;
   finish: () => void;
+  showFinishPrompt?: boolean;
+  publicNote?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -55,7 +59,11 @@ export function QuickCheckinModal({
     setBusy(true);
     try {
       if (await checkIn(number, body.trim())) {
-        if (number === book.totalPages && number !== book.currentPage) {
+        if (
+          showFinishPrompt &&
+          number === book.totalPages &&
+          number !== book.currentPage
+        ) {
           setCompleted(true);
           return;
         }
@@ -136,6 +144,7 @@ export function QuickCheckinModal({
             placeholder="Uma frase ou impressão desta página..."
           />
         </label>
+        {publicNote && <p>Esta nota será compartilhada com o clube.</p>}
         {error && (
           <p className="form-alert" role="alert">
             {error}
@@ -202,10 +211,21 @@ export function GoalModal({
         )}
         <div className="modal-actions">
           {goal?.targetBooks != null && (
-            <button type="button" className="fit-link" onClick={() => {
-              save({ year, targetBooks: null, targetPages: null, updatedAt: new Date().toISOString() });
-              close();
-            }}>Remover meta</button>
+            <button
+              type="button"
+              className="fit-link"
+              onClick={() => {
+                save({
+                  year,
+                  targetBooks: null,
+                  targetPages: null,
+                  updatedAt: new Date().toISOString(),
+                });
+                close();
+              }}
+            >
+              Remover meta
+            </button>
           )}
           <button type="button" className="fit-secondary" onClick={close}>
             Cancelar
@@ -262,7 +282,10 @@ export function Rhythm({
   );
   const detail = (
     <>
-      <span>{streak} {streak === 1 ? "dia seguido" : "dias seguidos"}</span> ·{" "}
+      <span>
+        {streak} {streak === 1 ? "dia seguido" : "dias seguidos"}
+      </span>{" "}
+      ·{" "}
       <span>
         {goal?.targetBooks
           ? `${read} de ${goal.targetBooks} livros`
@@ -282,7 +305,9 @@ export function Rhythm({
             em {year} · {pace.toLocaleString("pt-BR")} págs/dia · média dos
             últimos 7 dias
           </p>
-          <span>{streak} {streak === 1 ? "dia seguido" : "dias seguidos"}</span>
+          <span>
+            {streak} {streak === 1 ? "dia seguido" : "dias seguidos"}
+          </span>
         </div>
         <div>
           <strong>Hábito semanal</strong>
@@ -374,7 +399,7 @@ export function ClubPulse({
                 <i />
                 <i />
               </div>
-              <span>Destrava na pág. {item.page}</span>
+              <span>Destrava na pág. {item.page} · </span>
             </>
           ) : (
             <>

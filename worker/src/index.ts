@@ -5,11 +5,11 @@ import { coverTheme, editionLabel, isCalendarDate, page, tone } from './lib/vali
 import { rateLimited } from './lib/rate-limit';
 import { googleProfile, googleUser } from './modules/auth/google';
 import { isbnBook } from './modules/books/book.service';
-import { member, wall, wallStatements } from './modules/clubs/club.service';
+import { member, wall, wallStatements, clubSummaryStatements, clubSummaries, leaveClub } from './modules/clubs/club.service';
 import { fieldValue, soloBookPatch, soloFields, soloPatchRow, soloWriteStatements } from './modules/solo/solo.service';
 import type { SoloReadingRow } from './modules/solo/solo.service';
 import { calendarYear, checkInSolo, getSoloActivity, upsertReadingGoal } from './modules/activity/activity.service';
-import { getClubPulse, pulseLimit, recordClubProgressStatements } from './modules/clubs/pulse.service';
+import { getClubPulse, pulseLimit, recordClubProgressStatements, getSingleClubPulse, pulseFilter, clubPulseLimit } from './modules/clubs/pulse.service';
 
 type Env = {
   Bindings: {
@@ -73,8 +73,11 @@ const CLUBS_SQL = 'SELECT c.id,c.name,c.tagline,c.invite_code,m.current_page,b.t
   + 'JOIN books b ON b.id=c.active_book_id LEFT JOIN club_milestones cm ON cm.club_id=c.id '
   + 'WHERE m.user_id=? AND c.archived_at IS NULL';
 
-const CLUB_DETAIL_SQL = 'SELECT c.id,c.name,c.tagline,cm.target_page AS milestone_page,cm.target_date AS milestone_date '
-  + 'FROM clubs c LEFT JOIN club_milestones cm ON cm.club_id=c.id WHERE c.id=?';
+const CLUB_DETAIL_SQL = 'SELECT c.id,c.name,c.tagline,cm.target_page AS milestone_page,cm.target_date AS milestone_date,'
+  + 'c.invite_code,m.role AS my_role,m.current_page,b.title AS book_title,b.author AS book_author,'
+  + 'b.total_pages,b.cover_theme AS book_cover_theme FROM clubs c JOIN club_members m ON m.club_id=c.id AND m.user_id=? '
+  + 'JOIN books b ON b.id=c.active_book_id LEFT JOIN club_milestones cm ON cm.club_id=c.id '
+  + 'WHERE c.id=? AND c.archived_at IS NULL';
 
 const CLUB_CANDIDATES_SQL = 'SELECT c.id,c.title,c.author,c.total_pages,c.pitch,c.cover_theme,u.display_name AS suggested_by,'
   + 'c.created_at,COUNT(v.user_id) AS votes_count,MAX(CASE WHEN v.user_id=? THEN 1 ELSE 0 END) AS voted_by_me '
@@ -272,6 +275,14 @@ app.get('/api/me', async c => c.json(
     .first(),
 ));
 
+app.patch('/api/me', async c => {
+  const displayName = label((await body(c.req.raw)).displayName);
+  if (!displayName) return c.json({ error: 'Nome inválido.' }, 400);
+  const userId = c.get('userId');
+  await c.env.DB.prepare('UPDATE users SET display_name=?,updated_at=? WHERE id=?').bind(displayName, now(), userId).run();
+  return c.json(await c.env.DB.prepare('SELECT id,display_name,handle,auth_provider FROM users WHERE id=?').bind(userId).first());
+});
+
 app.post('/api/auth/logout', async c => {
   const token = getCookie(c, SESSION_COOKIE);
   if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE id_hash=?').bind(await digest(token)).run();
@@ -455,10 +466,13 @@ app.delete('/api/solo/:id', async c => {
 });
 
 app.get('/api/clubs', async c => {
-  const rows = await c.env.DB.prepare(CLUBS_SQL).bind(c.get('userId')).all<Record<string, unknown>>();
-  return c.json(rows.results.map(({ milestone_page, milestone_date, ...row }) => ({
+  const userId = c.get('userId');
+  const results = await c.env.DB.batch([c.env.DB.prepare(CLUBS_SQL).bind(userId), ...clubSummaryStatements({ db: c.env.DB, userId })]);
+  const summaries = clubSummaries(results.slice(1));
+  return c.json((results[0].results as Array<Record<string, unknown>>).map(({ milestone_page, milestone_date, ...row }) => ({
     ...row,
     milestone: milestone_page ? { targetPage: milestone_page, targetDate: milestone_date } : null,
+    ...summaries.get(String(row.id)),
   })));
 });
 
@@ -471,38 +485,28 @@ app.get('/api/clubs/pulse', async c => c.json(await getClubPulse({
 app.get('/api/clubs/:id', async c => {
   const clubId = c.req.param('id');
   const userId = c.get('userId');
-  const m = await member(c.env.DB, clubId, userId);
-  if (!m) return c.json({ error: 'Acesso negado.' }, 403);
-  const club = await c.env.DB.prepare(CLUB_DETAIL_SQL).bind(clubId).first<{
-    id: string;
-    name: string;
-    tagline: string;
-    milestone_page: number | null;
-    milestone_date: string | null;
-  }>();
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(CLUB_DETAIL_SQL).bind(userId, clubId),
+    c.env.DB.prepare(CLUB_CANDIDATES_SQL).bind(userId, clubId),
+    ...clubSummaryStatements({ db: c.env.DB, userId }),
+  ]);
+  const club = results[0].results[0] as { id: string; name: string; tagline: string; invite_code: string; my_role: string; current_page: number; book_title: string; book_author: string; total_pages: number; book_cover_theme: string; milestone_page: number | null; milestone_date: string | null } | undefined;
   if (!club) return c.json({ error: 'Acesso negado.' }, 403);
-  const candidates = await c.env.DB.prepare(CLUB_CANDIDATES_SQL).bind(userId, clubId).all<{
-    id: string;
-    title: string;
-    author: string;
-    total_pages: number;
-    pitch: string;
-    cover_theme: string;
-    suggested_by: string;
-    created_at: string;
-    votes_count: number;
-    voted_by_me: number;
-  }>();
+  const candidates = results[1] as D1Result<{ id: string; title: string; author: string; total_pages: number; pitch: string; cover_theme: string; suggested_by: string; created_at: string; votes_count: number; voted_by_me: number }>;
+  const summary = clubSummaries(results.slice(2)).get(clubId);
   return c.json({
     id: club.id,
     name: club.name,
     tagline: club.tagline,
-    currentPage: m.current_page,
+    inviteCode: club.invite_code,
+    myRole: club.my_role,
+    ...summary,
+    currentPage: club.current_page,
     book: {
-      title: m.book_title,
-      author: m.book_author,
-      totalPages: m.total_pages,
-      coverTheme: m.book_cover_theme,
+      title: club.book_title,
+      author: club.book_author,
+      totalPages: club.total_pages,
+      coverTheme: club.book_cover_theme,
     },
     milestone: club.milestone_page ? { targetPage: club.milestone_page, targetDate: club.milestone_date } : null,
     candidates: candidates.results.map(row => ({
@@ -573,6 +577,23 @@ app.post('/api/clubs/join/:inviteCode', async c => {
   const timestamp = now();
   await c.env.DB.prepare(CLUB_MEMBER_JOIN_SQL).bind(club.id, c.get('userId'), timestamp, timestamp).run();
   return c.json({ id: club.id });
+});
+
+app.delete('/api/clubs/:id/members/me', async c => {
+  const ok = await leaveClub({ db: c.env.DB, clubId: c.req.param('id'), userId: c.get('userId') });
+  if (!ok) return c.json({ error: 'Clube não encontrado.' }, 404);
+  return c.json({ ok: true });
+});
+
+app.get('/api/clubs/:id/pulse', async c => {
+  const clubId = c.req.param('id');
+  const userId = c.get('userId');
+  const current = await member(c.env.DB, clubId, userId);
+  if (!current) return c.json({ error: 'Acesso negado.' }, 403);
+  const filter = pulseFilter(c.req.query('filter'));
+  if (!filter) return c.json({ error: 'Filtro inválido.' }, 400);
+  const pulse = await getSingleClubPulse({ db: c.env.DB, userId, clubId, filter, limit: clubPulseLimit(c.req.query('limit')) });
+  return c.json({ clubId, currentPage: current.current_page, totalPages: current.total_pages, ...pulse });
 });
 
 app.get('/api/clubs/:id/wall', async c => {

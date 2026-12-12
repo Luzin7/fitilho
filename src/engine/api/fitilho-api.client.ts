@@ -11,6 +11,10 @@ import type {
   SoloCheckInPayload,
   SoloCheckInResponse,
   RemoteReadingGoal,
+  ClubDetailPulseResult,
+  ClubDetailPulseResponse,
+  ClubPulseFilter,
+  ClubMemberProgress,
 } from "@shared/types/activity";
 type JsonObject = Record<string, unknown>;
 export type SoloStatus = "want_to_read" | "reading" | "finished" | "abandoned";
@@ -194,6 +198,36 @@ async function clubPulse(): Promise<ClubPulseResult> {
     return { ok: false, reason: "network_error" };
   }
 }
+async function statusRequest<T>(
+  path: string,
+): Promise<
+  | { ok: true; data: T }
+  | { ok: false; reason: "unauthorized" | "forbidden" | "network_error" }
+> {
+  const base = import.meta.env.VITE_API_BASE_URL;
+  if (!base) return { ok: false, reason: "network_error" };
+  try {
+    const response = await fetch(`${base.replace(/\/$/, "")}${path}`, {
+      credentials: "include",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (response.status === 401) return { ok: false, reason: "unauthorized" };
+    if (response.status === 403) return { ok: false, reason: "forbidden" };
+    if (!response.ok) return { ok: false, reason: "network_error" };
+    return { ok: true, data: (await response.json()) as T };
+  } catch {
+    return { ok: false, reason: "network_error" };
+  }
+}
+async function clubDetailPulse(
+  id: string,
+  filter: ClubPulseFilter,
+): Promise<ClubDetailPulseResult> {
+  const result = await statusRequest<ClubDetailPulseResponse>(
+    `/api/clubs/${encodeURIComponent(id)}/pulse?filter=${filter}&limit=30`,
+  );
+  return result.ok ? { ok: true, ...result.data } : result;
+}
 export const fitilhoApi = {
   guest: (displayName: string) =>
     post<JsonObject>("/api/auth/guest", { displayName }),
@@ -216,6 +250,19 @@ export const fitilhoApi = {
       body: JSON.stringify(body),
     }),
   clubPulse,
+  clubDetailPulse,
+  clubsResult: () => statusRequest<JsonObject[]>("/api/clubs"),
+  leaveClub: (id: string) =>
+    request<{ ok: boolean }>(
+      `/api/clubs/${encodeURIComponent(id)}/members/me`,
+      { method: "DELETE" },
+      true,
+    ),
+  updateDisplayName: (displayName: string) =>
+    request<UserSession>("/api/me", {
+      method: "PATCH",
+      body: JSON.stringify({ displayName }),
+    }),
   createSolo: (body: { book: Book } & SoloPatch) =>
     post<{ id: string; bookId: string; currentPage: number }>(
       "/api/solo",
@@ -260,6 +307,9 @@ export const fitilhoApi = {
   clubDetail: (id: string) =>
     request<{
       candidates: unknown[];
+      membersProgress?: ClubMemberProgress[];
+      membersCount?: number;
+      lockedNotesAheadCount?: number;
       milestone?: { targetPage: number; targetDate: string } | null;
     }>(`/api/clubs/${encodeURIComponent(id)}`),
   saveMilestone: (

@@ -1,3 +1,5 @@
+import type { PersonalBook } from "./model";
+
 export interface ActivityLog {
   id: string;
   bookId: string | null;
@@ -19,12 +21,24 @@ export interface ReadingGoal {
   syncPending?: boolean;
   syncOwner?: string;
 }
-export function ownerMatches(value: { syncOwner?: string }, owner: string | null) {
+export function ownerMatches(
+  value: { syncOwner?: string },
+  owner: string | null,
+) {
   return !value.syncOwner || value.syncOwner === owner;
 }
-export function goalForOwner(goals: Record<string, ReadingGoal>, year: number, owner: string | null) {
-  const values = Object.values(goals).filter((goal) => goal.year === year && ownerMatches(goal, owner));
-  return values.find((goal) => goal.syncOwner === owner) || values.find((goal) => !goal.syncOwner);
+export function goalForOwner(
+  goals: Record<string, ReadingGoal>,
+  year: number,
+  owner: string | null,
+) {
+  const values = Object.values(goals).filter(
+    (goal) => goal.year === year && ownerMatches(goal, owner),
+  );
+  return (
+    values.find((goal) => goal.syncOwner === owner) ||
+    values.find((goal) => !goal.syncOwner)
+  );
 }
 export function goalKey(year: number, owner: string | null) {
   return owner ? `${owner}:${year}` : String(year);
@@ -33,6 +47,51 @@ export function checkInNotice(pending: boolean, pages: number) {
   if (pending) return "Avanço guardado neste aparelho; sincronização pendente.";
   if (pages > 0) return `Avanço guardado · +${pages} págs hoje`;
   return "Avanço guardado.";
+}
+export function isRetrospectiveSeason(today: string): boolean {
+  return /^\d{4}-12-\d{2}$/.test(today);
+}
+export function computeMonthlyPages(
+  days: Record<string, number>,
+  year: number,
+): number[] {
+  const months = Array<number>(12).fill(0);
+  for (const [date, pages] of Object.entries(days)) {
+    if (!date.startsWith(`${year}-`)) continue;
+    const month = Number(date.slice(5, 7));
+    if (month >= 1 && month <= 12) months[month - 1] += pages;
+  }
+  return months;
+}
+export function computeProfileMemory(
+  books: PersonalBook[],
+  days: Record<string, number>,
+  year: number,
+) {
+  const finished = books.filter((book) => book.status === "finished");
+  const finishedYear = finished.filter((book) =>
+    book.finishedAt?.startsWith(`${year}-`),
+  );
+  const rated = books.filter((book) => book.rating != null);
+  const candidates = finishedYear.length ? finishedYear : finished;
+  const longest = [...candidates].sort(
+    (a, b) =>
+      b.totalPages - a.totalPages ||
+      (b.finishedAt || b.createdAt).localeCompare(
+        a.finishedAt || a.createdAt,
+      ) ||
+      a.title.localeCompare(b.title),
+  )[0];
+  return {
+    finishedYear: finishedYear.length,
+    finishedTotal: finished.length,
+    pages: computeYearPages(days, year),
+    average: rated.length
+      ? rated.reduce((sum, book) => sum + (book.rating || 0), 0) / rated.length
+      : null,
+    ratedCount: rated.length,
+    longest: longest || null,
+  };
 }
 export function todayLocalDate(date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {

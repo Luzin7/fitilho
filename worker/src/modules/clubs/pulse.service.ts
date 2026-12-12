@@ -35,3 +35,49 @@ export async function getClubPulse({ db, userId, limit }: Context & { limit: num
   const items = [...open, ...locked, ...progress].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).slice(0, limit);
   return { hasClubs: Boolean(count?.count), items };
 }
+
+type DetailContext = Context & { clubId: string; limit: number; filter: 'all' | 'notes' | 'locked' };
+type ReactionRow = { noteId: string; reactionKey: string; userId: string };
+
+export function pulseFilter(value: string | undefined): 'all' | 'notes' | 'locked' | null {
+  if (value === undefined || value === 'all') return 'all';
+  if (value === 'notes' || value === 'locked') return value;
+  return null;
+}
+
+export function clubPulseLimit(value: string | undefined): number {
+  if (value === undefined || !/^-?\d+$/.test(value)) return 30;
+  return Math.max(1, Math.min(50, Number(value)));
+}
+
+function detailNoteSql(locked: boolean): string {
+  const fields = locked ? NOTE_FIELDS : `${NOTE_FIELDS},n.body,n.tone`;
+  const comparison = locked ? '>' : '<=';
+  return `SELECT ${fields}${NOTE_BASE_SQL}n.page${comparison}v.current_page AND c.id=? ORDER BY n.created_at DESC,n.id DESC LIMIT ?`;
+}
+
+function reactionSummary(rows: ReactionRow[], noteId: string, userId: string) {
+  const reactions = { senti_igual: 0, boa_leitura: 0, marquei: 0 };
+  const myReactions: string[] = [];
+  for (const row of rows) {
+    if (row.noteId !== noteId || !(row.reactionKey in reactions)) continue;
+    reactions[row.reactionKey as keyof typeof reactions]++;
+    if (row.userId === userId) myReactions.push(row.reactionKey);
+  }
+  return { reactions, myReactions };
+}
+
+export async function getSingleClubPulse({ db, userId, clubId, limit, filter }: DetailContext) {
+  const countsSql = `SELECT SUM(CASE WHEN n.page<=v.current_page THEN 1 ELSE 0 END) AS unlockedNotes,SUM(CASE WHEN n.page>v.current_page THEN 1 ELSE 0 END) AS lockedNotes${NOTE_BASE_SQL}c.id=?`;
+  const reactionsSql = `SELECT r.note_id AS noteId,r.reaction_key AS reactionKey,r.user_id AS userId FROM note_reactions r JOIN reading_notes n ON n.id=r.note_id JOIN club_members v ON v.club_id=n.club_id JOIN clubs c ON c.id=n.club_id WHERE v.user_id=? AND c.id=? AND c.archived_at IS NULL AND n.book_id=c.active_book_id AND n.visibility='club' AND n.deleted_at IS NULL AND n.page<=v.current_page`;
+  const queries = [db.prepare(countsSql).bind(userId, clubId), db.prepare(detailNoteSql(true)).bind(userId, clubId, limit)];
+  if (filter !== 'locked') queries.push(db.prepare(detailNoteSql(false)).bind(userId, clubId, limit), db.prepare(reactionsSql).bind(userId, clubId));
+  if (filter === 'all') queries.push(db.prepare(PROGRESS_SQL.replace('ORDER BY e.created_at', 'AND c.id=? ORDER BY e.created_at')).bind(userId, userId, clubId, limit));
+  const result = await db.batch(queries);
+  const counts = result[0].results[0] as { unlockedNotes: number | null; lockedNotes: number | null };
+  const locked = (result[1].results as PulseRow[]).map(row => ({ ...row, type: 'club_note' as const, locked: true as const }));
+  const reactions = (result[3]?.results ?? []) as ReactionRow[];
+  const open = ((result[2]?.results ?? []) as PulseRow[]).map(row => ({ ...row, type: 'club_note' as const, locked: false as const, ...reactionSummary(reactions, row.id, userId) }));
+  const progress = ((result[4]?.results ?? []) as PulseRow[]).map(row => ({ ...row, type: 'club_progress' as const }));
+  return { counts: { unlockedNotes: counts.unlockedNotes ?? 0, lockedNotes: counts.lockedNotes ?? 0 }, items: [...locked, ...open, ...progress].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).slice(0, limit) };
+}
