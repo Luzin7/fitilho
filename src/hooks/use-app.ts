@@ -57,6 +57,7 @@ export function useApp() {
     checkSession,
     logout,
     connected,
+    session, setSession, sessionChecked,
     activeOwner,
     checkInBook,
     saveGoal,
@@ -66,6 +67,7 @@ export function useApp() {
     new URLSearchParams(location.search).get("club"),
   );
   const [active, setActive] = useState<string | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [clubBook, setClubBook] = useState<PersonalBook | null>(null);
   const book = data.books.find((item) => item.id === active);
@@ -173,7 +175,7 @@ export function useApp() {
   }
   return {
     pwa, iosDismissed, setIosDismissed, notice, setNotice, data, save, saveBook,
-    editBook, deleteBook, checkSession, logout, connected, activeOwner, checkInBook,
+    editBook, deleteBook, checkSession, logout, connected, session, setSession, sessionChecked, authOpen, setAuthOpen, activeOwner, checkInBook,
     saveGoal, view, setRequestedClubId, adding, setAdding, clubBook, setClubBook,
     book, open, add, update, syncClubBook, sample, navigate, openLegal, requestedClubId,
   };

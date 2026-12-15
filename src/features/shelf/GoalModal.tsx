@@ -48,7 +48,7 @@ export function GoalModal({
           {goal?.targetBooks != null && (
             <button
               type="button"
-              className="fit-link"
+              className="fit-secondary is-danger"
               onClick={() => {
                 save({
                   year,

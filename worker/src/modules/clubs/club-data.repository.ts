@@ -46,7 +46,7 @@ const SUMMARY_SQL = `SELECT c.id AS clubId,COUNT(m.user_id) AS membersCount,MIN(
   (SELECT MAX(stamp) FROM (SELECT MAX(e.created_at) AS stamp FROM club_progress_events e WHERE e.club_id=c.id AND e.book_id=c.active_book_id UNION ALL SELECT MAX(n.created_at) FROM reading_notes n WHERE n.club_id=c.id AND n.book_id=c.active_book_id AND n.visibility='club' AND n.deleted_at IS NULL)) AS lastActivityAt
   FROM clubs c JOIN club_members v ON v.club_id=c.id JOIN club_members m ON m.club_id=c.id
   WHERE v.user_id=? AND c.archived_at IS NULL GROUP BY c.id`;
-const MEMBERS_SQL = `SELECT clubId,displayName,currentPage,isMe FROM (SELECT c.id AS clubId,u.display_name AS displayName,m.current_page AS currentPage,
+const MEMBERS_SQL = `SELECT clubId,userId,role,displayName,currentPage,isMe FROM (SELECT c.id AS clubId,m.user_id AS userId,m.role AS role,u.display_name AS displayName,m.current_page AS currentPage,
   CASE WHEN m.user_id=v.user_id THEN 1 ELSE 0 END AS isMe,ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY m.current_page DESC,(m.user_id=v.user_id) DESC,u.display_name ASC,m.user_id ASC) AS position
   FROM clubs c JOIN club_members v ON v.club_id=c.id JOIN club_members m ON m.club_id=c.id JOIN users u ON u.id=m.user_id
   WHERE v.user_id=? AND c.archived_at IS NULL) WHERE position<=50 ORDER BY clubId,position`;

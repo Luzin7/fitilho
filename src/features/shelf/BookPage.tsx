@@ -28,7 +28,7 @@ export function DeleteBookDialog({
         <button className="fit-secondary" onClick={close}>
           Cancelar
         </button>
-        <button className="fit-danger-primary" onClick={remove}>
+        <button className="fit-primary is-danger" onClick={remove}>
           Excluir livro
         </button>
       </div>
@@ -107,12 +107,12 @@ export function BookPage({
           ← Estante
         </button>
         <div className="book-topbar-actions">
-          <button className="fit-link" onClick={receipt}>
+          <button className="fit-secondary" onClick={receipt}>
             Gerar ficha 9:16
           </button>
           <div className="book-menu" ref={menu}>
             <button
-              className="book-menu-trigger"
+              className="icon-button book-menu-trigger"
               aria-label="Opções do livro"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -252,11 +252,11 @@ export function BookPage({
                   {note.tone ? ` · ${note.tone}` : ""}
                 </small>
                 <p className={note.quote ? "quotation" : ""}>{note.body}</p>
-                <button className="fit-link" onClick={() => setQuote(note)}>
+                <button className="fit-secondary" onClick={() => setQuote(note)}>
                   Card 9:16
                 </button>
                 <button
-                  className="fit-link"
+                  className="fit-secondary is-danger"
                   onClick={() => {
                     if (window.confirm("Excluir esta nota?"))
                       save({

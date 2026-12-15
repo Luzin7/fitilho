@@ -77,7 +77,7 @@ export function Rating({
         {preview != null ? `${formatRating(preview)}/5` : null}
       </span>
       {value != null && (
-        <button className="fit-link" onClick={() => onChange(null)}>
+        <button className="fit-secondary" onClick={() => onChange(null)}>
           Limpar
         </button>
       )}

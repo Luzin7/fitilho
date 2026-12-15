@@ -13,3 +13,6 @@ export class InvalidReactionError extends AppError { constructor() { super('Rea�
 export class NoteUnavailableError extends AppError { constructor() { super('Nota indisponível.', 403, 'clubs_note_unavailable'); } }
 export class InvalidSuggestionError extends AppError { constructor() { super('Sugestão inválida.', 400, 'clubs_invalid_suggestion'); } }
 export class SuggestionNotFoundError extends AppError { constructor() { super('Sugestão não encontrada.', 404, 'clubs_suggestion_not_found'); } }
+
+export class CannotRemoveOwnerError extends AppError { constructor() { super('O dono não pode remover a si mesmo.', 400, 'clubs_cannot_remove_owner'); } }
+export class MemberNotFoundError extends AppError { constructor() { super('Membro não encontrado.', 404, 'clubs_member_not_found'); } }

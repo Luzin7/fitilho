@@ -1,3 +1,4 @@
+import type { UserSession } from "@lib/api/types";
 import { useEffect, useRef, useState } from "react";
 import { fitilhoApi, suggestBookCandidate } from "@engine";
 import type { BookCandidate, ReadingClub } from "@shared/types/club";
@@ -7,7 +8,7 @@ import { ClubRequestError } from "@shared/errors/domain-errors";
 import { apiEnabled, readLocal, remoteClubs, inviteCode, clubBook, type Club } from "@features/clubs/club-storage";
 
 export function useClubs({
-  name,
+  name, userSession, sessionChecked,
   notify,
   onSyncBookToShelf,
   requestedBook,
@@ -19,6 +20,8 @@ export function useClubs({
   openPushSettings,
   onExpired,
 }: {
+  userSession: UserSession | null;
+  sessionChecked: boolean;
   requestedClubId: string | null;
   clearRequestedClubId: () => void;
   openPushSettings: () => void;
@@ -76,25 +79,23 @@ export function useClubs({
     return next;
   }
   useEffect(() => {
-    if (!apiEnabled) return;
+    if (!apiEnabled || !sessionChecked) return;
     let live = true;
-    void fitilhoApi.me().then(async (user) => {
+    setSession(Boolean(userSession));
+    if (!userSession) {
+      setClubs([]);
+      setLoading(false);
+      return;
+    }
+    void fitilhoApi.clubsResult().then((list) => {
       if (!live) return;
-      setSession(Boolean(user));
-      if (user) {
-        const list = await fitilhoApi.clubsResult();
-        if (live && list.ok) setClubs(remoteClubs(list.data));
-        if (live && !list.ok && list.reason === "unauthorized")
-          setSession(false);
-        if (live && !list.ok && list.reason !== "unauthorized")
-          setLoadError(true);
-      }
-      if (live) setLoading(false);
+      if (list.ok) setClubs(remoteClubs(list.data));
+      if (!list.ok && list.reason === "unauthorized") { setSession(false); onExpired(); }
+      if (!list.ok && list.reason !== "unauthorized") setLoadError(true);
+      setLoading(false);
     });
-    return () => {
-      live = false;
-    };
-  }, [notify]);
+    return () => { live = false; };
+  }, [userSession?.id, sessionChecked]);
   useEffect(() => {
     if (!requestedClubId || loading || !session) return;
     if (clubs.some((club) => club.id === requestedClubId)) {

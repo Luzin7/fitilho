@@ -56,7 +56,7 @@ export function Rhythm({
           ? `${read} de ${goal.targetBooks} livros`
           : `Sem meta para ${year} ainda.`}
       </span>{" "}
-      <button className="fit-link" onClick={onGoal}>
+      <button className="fit-secondary" onClick={onGoal}>
         {goal?.targetBooks ? "Editar meta" : `Definir meta de ${year}`}
       </button>
     </>

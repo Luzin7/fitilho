@@ -1,57 +1,34 @@
+import { useState } from "react";
 import { apiBaseUrl } from "@config/env";
+import { AuthStory } from "@components/ui/AuthStory";
+import { GoogleAuthButton } from "@components/ui/GoogleAuthButton";
+import type { UserSession } from "@lib/api/types";
 
 type Props = {
-  session: Record<string, unknown> | null;
+  session: UserSession | null;
   name: string;
   onLogout: () => Promise<void>;
-  onGuest: () => Promise<void>;
+  onGuest: (name: string) => Promise<boolean>;
 };
 
 export function ProfileAccount({ session, name, onLogout, onGuest }: Props) {
+  const [guestName, setGuestName] = useState(name);
+  const [error, setError] = useState("");
   if (!apiBaseUrl()) return null;
-    return (
-
-            <section id="perfil-conta" tabIndex={-1}>
-              <h2>Conta</h2>
-              {session ? (
-                <>
-                  <p>
-                    {session.auth_provider === "google"
-                      ? "Conectado com Google"
-                      : session.auth_provider === "guest"
-                        ? "Sessão de convidado ativa neste navegador"
-                        : "Sessão ativa neste navegador"}
-                    {typeof session.display_name === "string"
-                      ? ` · ${session.display_name}`
-                      : ""}
-                    {typeof session.handle === "string"
-                      ? ` · ${session.handle}`
-                      : ""}
-                  </p>
-                  <button
-                    className="fit-secondary"
-                    onClick={() => void onLogout()}
-                  >
-                    Sair
-                  </button>
-                </>
-              ) : (
-                <div className="fit-actions">
-                  <a
-                    className="fit-primary"
-                    href={`${apiBaseUrl().replace(/\/$/, "")}/api/auth/google`}
-                  >
-                    Entrar com Google
-                  </a>
-                  <button
-                    className="fit-secondary"
-                    disabled={!name.trim()}
-                    onClick={() => void onGuest()}
-                  >
-                    Entrar como convidado
-                  </button>
-                </div>
-              )}
-            </section>
-  );
+  const guest = session?.auth_provider === "guest";
+  const google = session?.auth_provider === "google";
+  return <section id="perfil-conta" tabIndex={-1} className={`aside-card account-card${guest ? " is-guest" : ""}`}>
+    <h2>{guest ? "Acesso temporário" : google ? "Conta Google" : "Sincronize sua leitura"}</h2>
+    {!session && <><AuthStory /><GoogleAuthButton /><details className="auth-guest-fold">
+      <summary>Entrar só com apelido <span>Fica só neste navegador</span></summary>
+      <p>Acesso temporário. Não acompanha em outro aparelho.</p>
+      <label>Seu nome<input maxLength={120} value={guestName} onChange={(event) => setGuestName(event.target.value)} /></label>
+      {error && <p className="form-alert" role="alert">{error}</p>}
+      <button className="fit-secondary" disabled={!guestName.trim()} onClick={() => void onGuest(guestName).then((ok) => { if (!ok) setError("Não foi possível iniciar o acesso temporário."); })}>Continuar só neste navegador</button>
+    </details></>}
+    {guest && <><p>{session.display_name} · só neste navegador.</p>
+      <div className="fit-actions"><GoogleAuthButton guest /><button className="fit-secondary" onClick={() => void onLogout()}>Sair</button></div></>}
+    {google && <><p>{session.display_name} · estante e clubes sincronizados.</p>
+      <button className="fit-secondary" onClick={() => void onLogout()}>Sair</button></>}
+  </section>;
 }

@@ -1,3 +1,4 @@
+import { AuthModal } from "@components/ui/AuthModal";
 import { useApp } from "@hooks/use-app";
 import { AppHeader } from "@components/layout/AppHeader";
 import { BottomNav } from "@components/layout/BottomNav";
@@ -14,7 +15,7 @@ import { todayLocalDate } from "@features/shelf/activity";
 export default function App() {
   const {
     pwa, iosDismissed, setIosDismissed, notice, setNotice, data, save, saveBook,
-    editBook, deleteBook, checkSession, logout, connected, activeOwner, checkInBook,
+    editBook, deleteBook, checkSession, logout, connected, session, setSession, sessionChecked, authOpen, setAuthOpen, activeOwner, checkInBook,
     saveGoal, view, setRequestedClubId, adding, setAdding, clubBook, setClubBook,
     book, open, add, update, syncClubBook, sample, navigate, openLegal, requestedClubId,
   } = useApp();
@@ -23,11 +24,13 @@ export default function App() {
       <a className="skip-link" href="#conteudo">
         Pular para o conteúdo
       </a>
-      <AppHeader view={view} navigate={navigate} add={() => setAdding(true)} />
+      <AppHeader view={view} navigate={navigate} add={() => setAdding(true)} session={session} sessionChecked={sessionChecked} openAuth={() => setAuthOpen(true)} />
       <div id="conteudo">
         {view === "estante" && (
           <Library
             data={data}
+            session={session}
+            sessionChecked={sessionChecked}
             connected={connected}
             activeOwner={activeOwner}
             checkIn={checkInBook}
@@ -80,6 +83,8 @@ export default function App() {
         )}{" "}
         {view === "clubes" && (
           <Clubs
+            userSession={session}
+            sessionChecked={sessionChecked}
             onLogin={checkSession}
             name={data.name}
             notify={setNotice}
@@ -117,6 +122,8 @@ export default function App() {
         {view === "perfil" && (
           <Profile
             data={data}
+            session={session}
+            setSession={setSession}
             activeOwner={activeOwner}
             saveGoal={saveGoal}
             openLibrary={() => navigate("estante")}
@@ -138,6 +145,9 @@ export default function App() {
         pwa={pwa} iosDismissed={iosDismissed} setIosDismissed={setIosDismissed}
         notice={notice} setNotice={setNotice} navigate={navigate}
       />
+      {authOpen && <AuthModal session={session} name={data.name} onClose={() => setAuthOpen(false)}
+        goToProfile={() => { setAuthOpen(false); navigate("perfil"); }}
+        onGuest={(name) => { save({ ...data, name }); setAuthOpen(false); checkSession(); setNotice("Acesso temporário iniciado neste navegador."); }} />}
       {adding && (
         <AddBook
           close={() => setAdding(false)}

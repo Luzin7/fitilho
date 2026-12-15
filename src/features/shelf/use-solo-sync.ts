@@ -1,5 +1,6 @@
 import { useShelfActions } from "@features/shelf/use-shelf-actions";
 import { useCallback, useRef, useState } from "react";
+import type { UserSession } from "@lib/api/types";
 import type { RemoteSolo } from "@lib/api/index";
 import type { PersonalBook, PersonalData } from "@features/shelf/model";
 import type { ActivityQueue } from "@features/shelf/activity-queue";
@@ -15,6 +16,8 @@ export function useSoloSync(
   const dataRef = useRef(initial);
   const user = useRef<string | null>(null);
   const [sessionVersion, setSessionVersion] = useState(0);
+  const [session, setSession] = useState<UserSession | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
   const [connected, setConnected] = useState(false);
   const [activeOwner, setActiveOwner] = useState<string | null>(null);
   const remoteBooks = useRef(new Map<string, RemoteSolo>());
@@ -52,7 +55,7 @@ export function useSoloSync(
     activityQueue, activityDrain, setSessionVersion, save, setBook, notify,
   });
   const { checkSession, logout } = useSoloSession({
-    sessionVersion, setSessionVersion, setConnected, setActiveOwner, setData,
+    sessionVersion, setSessionVersion, setConnected, setActiveOwner, setData, setSession, setSessionChecked,
     user, dataRef, remoteBooks, generation, save, flush, flushDeletions, flushActivity, notify,
   });
   const { saveBook, checkInBook, saveGoal, editBook, deleteBook } = useShelfActions({
@@ -67,6 +70,7 @@ export function useSoloSync(
     checkSession,
     logout,
     connected,
+    session, setSession, sessionChecked,
     activeOwner,
     checkInBook,
     saveGoal,

@@ -65,6 +65,14 @@ export const clubsApi = {
   clubPulse,
   clubDetailPulse,
   clubsResult: () => statusRequest<JsonObject[]>("/api/clubs"),
+  removeClubMember: async (clubId: string, memberId: string) => {
+    try {
+      const response = await httpResponse(`/api/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(memberId)}`, { method: "DELETE" });
+      return { ok: response.ok, status: response.status };
+    } catch {
+      return { ok: false, status: 0 };
+    }
+  },
   leaveClub: (id: string) =>
     request<{ ok: boolean }>(
       `/api/clubs/${encodeURIComponent(id)}/members/me`,

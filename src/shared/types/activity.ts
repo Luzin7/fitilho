@@ -92,6 +92,8 @@ export type ClubPulseResult =
   | { ok: false; reason: "unauthorized" | "network_error" };
 
 export interface ClubMemberProgress {
+  userId?: string;
+  role?: "owner" | "member";
   displayName: string;
   currentPage: number;
   isMe: boolean;

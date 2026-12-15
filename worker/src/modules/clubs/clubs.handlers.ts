@@ -1,3 +1,5 @@
+import { CannotRemoveOwnerError, MemberNotFoundError } from './clubs.errors';
+import { removeClubMember } from './clubs.repository';
 import { presentError } from '@shared/errors/error.presenter';
 import { AccessDeniedError, InvalidGoalError, GoalExceedsCurrentBookError, InvalidClubError, InvalidInviteError, ClubNotFoundError, InvalidFilterError, InvalidPageError, InvalidNoteError, InvalidReactionError, NoteUnavailableError, InvalidSuggestionError, SuggestionNotFoundError } from './clubs.errors';
 import type { Context } from 'hono';
@@ -250,4 +252,18 @@ export const handlePostClubsByIdCandidatesByCandidateidPromote = async (c: Conte
   if (!results[1].meta.changes) return presentError(c, new AccessDeniedError());
   queuePush(c, { type: 'bookPromoted', clubId, actorId: userId, bookTitle: candidate.title, bookAuthor: candidate.author });
   return c.json({ bookId });
+};
+
+export const handleDeleteClubsByIdMembersByMemberId = async (c: Context<Env>) => {
+  const clubId = c.req.param('id')!;
+  const memberId = c.req.param('memberId')!;
+  const userId = c.get('userId');
+  const access = await member(c.env.DB, clubId, userId);
+  if (access?.role !== 'owner') return presentError(c, new AccessDeniedError());
+  if (memberId === userId) return presentError(c, new CannotRemoveOwnerError());
+  const removed = await removeClubMember({ db: c.env.DB, clubId, userId, memberId });
+  if (removed) return c.json({ ok: true });
+  const current = await member(c.env.DB, clubId, userId);
+  if (current?.role !== 'owner') return presentError(c, new AccessDeniedError());
+  return presentError(c, new MemberNotFoundError());
 };

@@ -71,7 +71,7 @@ export function AddBookForm({ state, showPitch, showCurrentPage, close, openExis
                   {openExisting && (
                     <button
                       type="button"
-                      className="fit-link"
+                      className="fit-secondary"
                       onClick={() => {
                         close();
                         openExisting(existing.id);
@@ -160,7 +160,7 @@ export function AddBookForm({ state, showPitch, showCurrentPage, close, openExis
               <div className="modal-actions add-actions">
                 <button
                   type="button"
-                  className="fit-link"
+                  className="fit-secondary"
                   onClick={() => {
                     setMissingPages(false);
                     setManual(false);

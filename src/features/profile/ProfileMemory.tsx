@@ -123,7 +123,7 @@ export function ProfileMemory({
           <section className="aside-card profile-year-card">
             <div className="fit-section">
               <h2>Seu ano em páginas · {year}</h2>
-              <button className="fit-link" onClick={() => setGoalOpen(true)}>
+              <button className="fit-secondary" onClick={() => setGoalOpen(true)}>
                 {goal?.targetBooks ? "Editar meta" : "Definir meta"}
               </button>
             </div>

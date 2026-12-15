@@ -1,5 +1,8 @@
 export function apiBaseUrl(): string {
-  return (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (configured !== undefined) return configured.replace(/\/$/, "");
+  if (isProduction() && typeof location !== "undefined") return location.origin.replace(/\/$/, "");
+  return "";
 }
 export function isApiEnabled(): boolean {
   return Boolean(apiBaseUrl());

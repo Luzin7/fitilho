@@ -218,7 +218,7 @@ export function useClubWall({
   ];
   return {
     targetPage, setTargetPage, leaveOpen, setLeaveOpen, checkInOpen, setCheckInOpen,
-    pulseVersion, setPulseVersion, setDetailVersion, summary, localFilter,
+    pulseVersion, setPulseVersion, setDetailVersion, summary, setSummary, localFilter,
     setLocalFilter, targetDate, setTargetDate, milestone, setMilestone, tab, setTab,
     candidateCount, setCandidateCount, setWall, revealed, unlocked, locked,
     progress, save, react, copy, saveMilestone, pins, myRole,

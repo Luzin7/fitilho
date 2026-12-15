@@ -1,6 +1,7 @@
 import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { apiBaseUrl } from "@config/env";
 import { fitilhoApi } from "@engine";
+import type { UserSession } from "@lib/api/types";
 import type { RemoteSolo } from "@lib/api/index";
 import type { PersonalData } from "@features/shelf/model";
 import { clearOwnerData, persistLogoutData } from "@features/shelf/solo-sync";
@@ -9,6 +10,8 @@ import { todayLocalDate } from "@features/shelf/activity";
 
 type Options = {
   sessionVersion: number;
+  setSession: Dispatch<SetStateAction<UserSession | null>>;
+  setSessionChecked: Dispatch<SetStateAction<boolean>>;
   setSessionVersion: Dispatch<SetStateAction<number>>;
   setConnected: Dispatch<SetStateAction<boolean>>;
   setActiveOwner: Dispatch<SetStateAction<string | null>>;
@@ -25,7 +28,7 @@ type Options = {
 };
 
 export function useSoloSession({
-  sessionVersion, setSessionVersion, setConnected, setActiveOwner, setData,
+  sessionVersion, setSessionVersion, setConnected, setActiveOwner, setData, setSession, setSessionChecked,
   user, dataRef, remoteBooks, generation, save, flush, flushDeletions, flushActivity, notify,
 }: Options) {
   const checkSession = useCallback(
@@ -47,16 +50,20 @@ export function useSoloSession({
       }
     }
     setConnected(false);
+    setSession(null);
+    setSessionChecked(true);
     setActiveOwner(null);
     remoteBooks.current.clear();
   }, [notify]);
   useEffect(() => {
-    if (!apiBaseUrl() || !navigator.onLine) return;
+    if (!apiBaseUrl() || !navigator.onLine) { setSessionChecked(true); return; }
     let live = true;
     const epoch = ++generation.current;
     void (async () => {
       const me = await fitilhoApi.me();
       if (!live || generation.current !== epoch) return;
+      setSession(me);
+      setSessionChecked(true);
       if (!me) {
         user.current = null;
         setConnected(false);

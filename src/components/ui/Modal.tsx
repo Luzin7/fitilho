@@ -24,6 +24,7 @@ export function Modal({
   }, []);
   return (
     <dialog
+      className="fit-modal"
       ref={ref}
       aria-labelledby={id}
       onCancel={(event) => {

@@ -194,7 +194,6 @@ body {
   color: var(--fit-accent);
 }
 
-.fit-header-add,
 .fit-secondary,
 .fit-primary,
 .tone {
@@ -215,12 +214,6 @@ body {
 
 .fit-primary:hover {
   background: #5e1122;
-}
-
-.fit-header-add {
-  border-color: var(--fit-accent);
-  color: var(--fit-accent);
-  background: transparent;
 }
 
 .fit-main {
@@ -731,8 +724,7 @@ dialog {
     min-height: 64px;
     padding: 0 16px;
   }
-  .fit-header nav,
-  .fit-header-add {
+  .fit-header nav {
     display: none;
   }
   .fit-main {

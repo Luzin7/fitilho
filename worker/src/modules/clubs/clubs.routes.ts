@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { Env } from '@shared/http/env';
-import { handleGetClubs, handleGetClubsPulse, handleGetClubsById, handlePutClubsByIdMilestone, handlePostClubs, handlePostClubsJoinByInvitecode, handleDeleteClubsByIdMembersMe, handleGetClubsByIdPulse, handleGetClubsByIdWall, handlePatchClubsByIdProgress, handlePostClubsByIdNotes, handlePostClubsByIdNotesByNoteidReact, handlePostClubsByIdCandidates, handlePostClubsByIdCandidatesByCandidateidVote, handlePostClubsByIdCandidatesByCandidateidPromote } from './clubs.handlers';
+import { handleGetClubs, handleGetClubsPulse, handleGetClubsById, handlePutClubsByIdMilestone, handlePostClubs, handlePostClubsJoinByInvitecode, handleDeleteClubsByIdMembersMe, handleDeleteClubsByIdMembersByMemberId, handleGetClubsByIdPulse, handleGetClubsByIdWall, handlePatchClubsByIdProgress, handlePostClubsByIdNotes, handlePostClubsByIdNotesByNoteidReact, handlePostClubsByIdCandidates, handlePostClubsByIdCandidatesByCandidateidVote, handlePostClubsByIdCandidatesByCandidateidPromote } from './clubs.handlers';
 
 export function registerClubs(app: Hono<Env>) {
   app.get('/api/clubs', handleGetClubs);
@@ -10,6 +10,7 @@ export function registerClubs(app: Hono<Env>) {
   app.post('/api/clubs', handlePostClubs);
   app.post('/api/clubs/join/:inviteCode', handlePostClubsJoinByInvitecode);
   app.delete('/api/clubs/:id/members/me', handleDeleteClubsByIdMembersMe);
+  app.delete('/api/clubs/:id/members/:memberId', handleDeleteClubsByIdMembersByMemberId);
   app.get('/api/clubs/:id/pulse', handleGetClubsByIdPulse);
   app.get('/api/clubs/:id/wall', handleGetClubsByIdWall);
   app.patch('/api/clubs/:id/progress', handlePatchClubsByIdProgress);

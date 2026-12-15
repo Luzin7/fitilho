@@ -71,7 +71,7 @@ export function ClubPulse({
           <small>{item.clubName}</small>
         </article>
       ))}
-      <button className="fit-link" onClick={open}>
+      <button className="fit-secondary" onClick={open}>
         Ver clubes
       </button>
     </section>

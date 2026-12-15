@@ -16,7 +16,7 @@ export function PwaBanners({ pwa, iosDismissed, setIosDismissed, notice, setNoti
       {pwa.isIos && !pwa.isStandalone && !iosDismissed && (
         <aside className="ios-install">
           <span>Tenha o Fitilho na Tela de Início.</span>
-          <button className="fit-link" onClick={() => navigate("perfil")}>
+          <button className="fit-secondary" onClick={() => navigate("perfil")}>
             Como instalar
           </button>
           <button
@@ -49,7 +49,7 @@ export function PwaBanners({ pwa, iosDismissed, setIosDismissed, notice, setNoti
       {notice && (
         <div className="fit-toast" role="status">
           {notice}
-          <button aria-label="Fechar aviso" onClick={() => setNotice("")}>
+          <button className="icon-button" aria-label="Fechar aviso" onClick={() => setNotice("")}>
             ×
           </button>
         </div>

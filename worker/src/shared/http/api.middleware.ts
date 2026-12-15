@@ -88,7 +88,7 @@ app.use('/api/*', async (c, next) => {
   c.set('userId', session.user_id);
   const mutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method);
   if (!mutationAllowed(c.req.raw)) return presentError(c, new UnauthorizedMutationError());
-  const critical = c.req.path === '/api/clubs' || /^\/api\/clubs\/[^/]+\/(?:milestone|members\/me|candidates\/[^/]+\/promote)$/.test(c.req.path);
+  const critical = c.req.path === '/api/clubs' || /^\/api\/clubs\/[^/]+\/(?:milestone|members\/[^/]+|candidates\/[^/]+\/promote)$/.test(c.req.path);
   const ratePath = c.req.path === '/api/push/subscriptions' && c.req.method === 'POST' ? 'subscriptions' : /^\/api\/clubs\/join\//.test(c.req.path) ? 'club-join' : critical ? 'club-critical' : null;
   const limited = mutation && ratePath ? await checkMutationRate({ c, ratePath, userId: session.user_id }) : null;
   if (limited) return limited;

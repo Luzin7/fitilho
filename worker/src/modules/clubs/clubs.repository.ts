@@ -148,3 +148,12 @@ export async function setCandidateVote({ db, candidateId, userId, clubId, voted,
       : db.prepare('DELETE FROM candidate_votes WHERE candidate_id=? AND user_id=?').bind(candidateId, userId),
   ]);
 }
+
+export async function removeClubMember({ db, clubId, userId, memberId }: { db: D1Database; clubId: string; userId: string; memberId: string }) {
+  const owner = "EXISTS (SELECT 1 FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.club_id=? AND m.user_id=? AND m.role='owner' AND c.archived_at IS NULL)";
+  const results = await db.batch([
+    db.prepare(`DELETE FROM candidate_votes WHERE user_id=? AND candidate_id IN (SELECT id FROM book_candidates WHERE club_id=?) AND ${owner} AND EXISTS (SELECT 1 FROM club_members WHERE club_id=? AND user_id=?)`).bind(memberId, clubId, clubId, userId, clubId, memberId),
+    db.prepare(`DELETE FROM club_members WHERE club_id=? AND user_id=? AND ${owner}`).bind(clubId, memberId, clubId, userId),
+  ]);
+  return results[1].meta.changes === 1;
+}

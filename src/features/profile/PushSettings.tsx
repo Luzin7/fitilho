@@ -29,8 +29,8 @@ export function PushSettings(props: PushSettingsProps) {
             Entre na sua conta para receber avisos de notas, reações e novidades
             dos seus clubes neste aparelho.
           </p>
-          <a className="fit-link" href="#perfil-conta">
-            Ir para Conta
+          <a className="fit-secondary" href="#perfil-conta">
+            Entrar na conta
           </a>
         </>
       )}
@@ -154,7 +154,7 @@ export function PushSettings(props: PushSettingsProps) {
         <div className="form-alert" role="alert">
           {error}{" "}
           <button
-            className="fit-link"
+            className="fit-secondary"
             onClick={() => setRevision((value) => value + 1)}
           >
             Tentar novamente
@@ -163,18 +163,21 @@ export function PushSettings(props: PushSettingsProps) {
       )}
       {state === "available_off" && (
         <button
-          className="push-cta"
+          className="fit-primary"
           disabled={busy || pwa.isOffline || enabled !== true}
           aria-busy={busy}
           onClick={() => void activate()}
         >
-          {busy ? "Ativando..." : "Ativar avisos neste aparelho"}
+          {busy ? <><span className="push-spinner" aria-hidden="true" />Ativando…</> : "Ativar avisos neste aparelho"}
         </button>
+      )}
+      {busy && state === "available_off" && (
+        <p role="status">Confirmando permissão neste aparelho…</p>
       )}
       {state === "active" && (
         <div className="push-footer">
           <button
-            className="fit-link"
+            className="fit-secondary is-danger"
             disabled={busy}
             onClick={() => void deactivate()}
           >

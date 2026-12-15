@@ -1,3 +1,5 @@
+import { ShelfAuthCard } from "@features/shelf/ShelfAuthCard";
+import type { UserSession } from "@lib/api/types";
 import { useEffect, useState } from "react";
 import { fitilhoApi } from "@engine";
 import type { ClubPulseResult } from "@shared/types/activity";
@@ -68,6 +70,7 @@ function localPulse(): ClubPulseResult {
 }
 export function Library({
   data,
+  session, sessionChecked,
   add,
   open,
   sample,
@@ -79,6 +82,8 @@ export function Library({
   finish,
 }: {
   data: PersonalData;
+  session: UserSession | null;
+  sessionChecked: boolean;
   add: () => void;
   open: (id: string) => void;
   sample: () => void;
@@ -136,25 +141,20 @@ export function Library({
   );
   return (
     <main className="fit-main">
-      <div className="intro library-intro">
-        <span className="fit-kicker">Seu espaço de leitura</span>
-        <h1>Que bom ter você aqui{name ? `, ${name}` : ""}.</h1>
-      </div>
       <div className="fit-section library-heading">
-        <h2>Minha estante</h2>
-        <button className="fit-primary shelf-add" onClick={add}>
-          + Novo livro
-        </button>
+        <h1>Olá{name ? `, ${name}` : ""}.</h1>
+        {books.length > 0 && <button className="fit-primary shelf-add" onClick={add}>+ Novo livro</button>}
       </div>
+      <ShelfAuthCard session={session} sessionChecked={sessionChecked} />
       {books.length === 0 ? (
         <div className="fit-empty">
-          <h2>Qual livro está com você agora?</h2>
-          <p>Comece uma estante sua e anote o que encontrar pelo caminho.</p>
+          <h2>Qual livro abre hoje?</h2>
+          <p>Sua estante começa aqui.</p>
           <button className="fit-primary" onClick={add}>
             Adicionar primeiro livro
           </button>
-          <button className="fit-link" onClick={sample}>
-            Explorar um livro de exemplo
+          <button className="fit-secondary" onClick={sample}>
+            Ver exemplo
           </button>
         </div>
       ) : (
@@ -172,7 +172,7 @@ export function Library({
                 <div>
                   <p>Nenhuma leitura em andamento agora.</p>
                   <button
-                    className="fit-link"
+                    className="fit-secondary"
                     onClick={() => {
                       const want = books.find(
                         (book) => book.status === "want_to_read",
@@ -238,7 +238,7 @@ export function Library({
                       );
                     })()}
                   <div className="home-card-footer">
-                    <button className="fit-link" onClick={() => open(book.id)}>
+                    <button className="fit-secondary" onClick={() => open(book.id)}>
                       Abrir livro
                     </button>
                     <button
@@ -336,7 +336,7 @@ export function Library({
                   {pace.toLocaleString("pt-BR")} págs/dia · média dos últimos 7
                   dias
                 </p>
-                <button className="fit-link" onClick={() => setGoalOpen(true)}>
+                <button className="fit-secondary" onClick={() => setGoalOpen(true)}>
                   {goal?.targetBooks
                     ? "Editar meta"
                     : `Definir meta de ${year}`}

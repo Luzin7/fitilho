@@ -1,3 +1,7 @@
+import { RemoveMemberDialog } from "@features/clubs/RemoveMemberDialog";
+import { useState } from "react";
+import type { ClubMemberProgress } from "@shared/types/activity";
+import { ClubMembers } from "@features/clubs/ClubMembers";
 import { LocalClubTimeline } from "@features/clubs/LocalClubTimeline";
 import { fitilhoApi } from "@engine";
 import { Modal } from "@components/ui/Modal";
@@ -37,13 +41,42 @@ export function ClubWall({
 }) {
   const {
     targetPage, setTargetPage, leaveOpen, setLeaveOpen, checkInOpen, setCheckInOpen,
-    pulseVersion, setPulseVersion, setDetailVersion, summary, localFilter,
+    pulseVersion, setPulseVersion, setDetailVersion, summary, setSummary, localFilter,
     setLocalFilter, targetDate, setTargetDate, milestone, setMilestone, tab, setTab,
     candidateCount, setCandidateCount, setWall, revealed, unlocked, locked,
     progress, save, react, copy, saveMilestone, pins, myRole,
   } = useClubWall({
     club, update, notify, back, onSyncBookToShelf, initialTab, onLeave, onSyncClubProgress,
   });
+  const [memberToRemove, setMemberToRemove] = useState<ClubMemberProgress | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState("");
+  async function confirmRemove() {
+    if (!memberToRemove?.userId || removing || myRole !== "owner") return;
+    setRemoving(true);
+    setRemoveError("");
+    const result = await fitilhoApi.removeClubMember(club.id, memberToRemove.userId);
+    setRemoving(false);
+    if (result.ok) {
+      setSummary((current) => ({
+        ...current,
+        membersProgress: current.membersProgress?.filter((member) => member.userId !== memberToRemove.userId),
+        membersCount: Math.max(0, (current.membersCount || 1) - 1),
+      }));
+      setMemberToRemove(null);
+      setDetailVersion((value) => value + 1);
+      setPulseVersion((value) => value + 1);
+      notify(`${memberToRemove.displayName} foi removido do clube.`);
+      return;
+    }
+    if (result.status === 404) {
+      setMemberToRemove(null);
+      setDetailVersion((value) => value + 1);
+      notify("Este participante já não está no clube.");
+      return;
+    }
+    setRemoveError("Não foi possível remover este participante. Tente novamente.");
+  }
   return (
     <main className="fit-main book-page">
       <div className="fit-actions">
@@ -52,11 +85,11 @@ export function ClubWall({
         </button>
         <div className="club-header-actions">
           {apiEnabled && club.invite_code && (
-            <button className="fit-link" onClick={() => void copy()}>
+            <button className="fit-secondary" onClick={() => void copy()}>
               Copiar convite
             </button>
           )}
-          <button className="fit-link" onClick={() => setLeaveOpen(true)}>
+          <button className="fit-secondary is-danger" onClick={() => setLeaveOpen(true)}>
             Sair do clube
           </button>
         </div>
@@ -73,6 +106,7 @@ export function ClubWall({
             members={summary.membersProgress}
             count={summary.membersCount}
           />
+          <ClubMembers members={summary.membersProgress || []} manageable={myRole === "owner"} onRemove={(member) => { setRemoveError(""); setMemberToRemove(member); }} />
           <ClubMilestone
             myRole={myRole}
             milestone={milestone}
@@ -128,7 +162,7 @@ export function ClubWall({
                 <span>
                   Você já passou de 80% do livro. Escolha a próxima leitura.
                 </span>
-                <button className="fit-link" onClick={() => setTab("vote")}>
+                <button className="fit-secondary" onClick={() => setTab("vote")}>
                   Ver votação
                 </button>
               </div>
@@ -167,6 +201,8 @@ export function ClubWall({
           )}
         </>
       )}
+      {memberToRemove && <RemoveMemberDialog member={memberToRemove} clubName={club.name} removing={removing}
+        error={removeError} close={() => setMemberToRemove(null)} confirm={() => void confirmRemove()} />}
       {leaveOpen && (
         <Modal title="Sair do clube" onClose={() => setLeaveOpen(false)}>
           <p>
@@ -180,7 +216,7 @@ export function ClubWall({
             >
               Cancelar
             </button>
-            <button className="fit-primary" onClick={onLeave}>
+            <button className="fit-primary is-danger" onClick={onLeave}>
               Sair do clube
             </button>
           </div>

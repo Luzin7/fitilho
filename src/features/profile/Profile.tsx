@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import type { UserSession } from "@lib/api/types";
+import type { Dispatch, SetStateAction } from "react";
+import { useCallback, useState } from "react";
 import { apiBaseUrl } from "@config/env";
 import { fitilhoApi, isBillingEnabled } from "@engine";
 import type { PersonalData } from "@features/shelf/model";
@@ -11,6 +13,7 @@ import { ProfileMemory } from "@features/profile/ProfileMemory";
 
 export function Profile({
   data,
+  session, setSession,
   save,
   notify,
   onLogin,
@@ -19,6 +22,8 @@ export function Profile({
   saveGoal,
   openLibrary,
 }: {
+  session: UserSession | null;
+  setSession: Dispatch<SetStateAction<UserSession | null>>;
   onLogin: () => void;
   onLogout: () => void;
   data: PersonalData;
@@ -29,38 +34,20 @@ export function Profile({
   openLibrary: () => void;
 }) {
   const [name, setName] = useState(data.name);
-  const [editingName, setEditingName] = useState(!data.name.trim());
-  const [session, setSession] = useState<Record<string, unknown> | null>(null);
-  useEffect(() => {
-    if (!apiBaseUrl()) return;
-    let active = true;
-    void fitilhoApi.me().then((user) => {
-      if (active) setSession(user);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [editingName, setEditingName] = useState(false);
   const expireSession = useCallback(() => {
     setSession(null);
     onLogout();
   }, [onLogout]);
-  async function guest() {
-    if (!name.trim()) return;
-    const result = await fitilhoApi.guest(name.trim());
-    if (!result) {
-      notify("Não foi possível iniciar a sessão.");
-      return;
-    }
-    setSession(
-      (await fitilhoApi.me()) || {
-        display_name: name.trim(),
-        auth_provider: "guest",
-      },
-    );
-    save({ ...data, name: name.trim() });
+  async function guest(guestName: string) {
+    if (!guestName.trim()) return false;
+    const result = await fitilhoApi.guest(guestName.trim());
+    if (!result) return false;
+    setSession(await fitilhoApi.me());
+    save({ ...data, name: guestName.trim() });
     onLogin();
-    notify("Sessão de convidado iniciada.");
+    notify("Acesso temporário iniciado neste navegador.");
+    return true;
   }
   async function logout() {
     await detachCurrentDevicePush();
@@ -74,12 +61,15 @@ export function Profile({
   }
   return (
     <main className="fit-main profile">
-      <span className="fit-kicker">Sua memória de leitura</span>
-      <h1>{data.name || "Seu perfil"}</h1>
-      <p>{session ? "Conta conectada" : "Leitura local neste navegador"}</p>
-      <button className="fit-link" onClick={() => setEditingName(!editingName)}>
-        Editar nome
-      </button>
+      <div className="profile-head-row">
+        <div className="profile-title-group">
+          <h1>{data.name || "Seu perfil"}</h1>
+          <span className={`account-pill${session?.auth_provider === "google" ? " is-google" : session?.auth_provider === "guest" ? " is-guest" : ""}`}>
+            {session?.auth_provider === "google" ? "Conta Google" : session?.auth_provider === "guest" ? "Só neste navegador" : "Local"}
+          </span>
+        </div>
+        <button className="fit-secondary" onClick={() => setEditingName(!editingName)}>Editar nome</button>
+      </div>
       {editingName && (
         <section>
           <h2>Como podemos chamar você?</h2>
@@ -118,6 +108,7 @@ export function Profile({
           </button>
         </section>
       )}
+      <ProfileAccount session={session} name={name} onLogout={logout} onGuest={guest} />
       <div className="profile-grid">
         <ProfileMemory
           data={data}
@@ -127,7 +118,6 @@ export function Profile({
           notify={notify}
         />
         <div className="profile-settings">
-          <ProfileAccount session={session} name={name} onLogout={logout} onGuest={guest} />
           <section>
             <h2>Conforto de leitura</h2>
             <div className="tone-row">

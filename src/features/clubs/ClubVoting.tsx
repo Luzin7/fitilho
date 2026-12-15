@@ -94,7 +94,7 @@ export function ClubVoting({
                     {candidate.votedByMe ? "Votado ✓" : "Votar"}
                   </button>
                   {myRole === "owner" && <button
-                    className="fit-link"
+                    className="fit-secondary"
                     disabled={busy}
                     onClick={() => void exclusive(() => promote(candidate))}
                   >

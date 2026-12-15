@@ -174,7 +174,7 @@ export function QuoteCard({
         <button className="fit-secondary" onClick={() => void copy()}>
           Copiar
         </button>
-        <button className="fit-link" onClick={close}>
+        <button className="fit-secondary" onClick={close}>
           Fechar
         </button>
       </div>

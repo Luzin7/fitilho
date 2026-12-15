@@ -41,7 +41,7 @@ export function AddBookSearch({ state }: { state: ReturnType<typeof useAddBook> 
                 ))}
               </div>
               <button
-                className="fit-link"
+                className="fit-secondary"
                 onClick={() => {
                   setTitle(query);
                   setManual(true);

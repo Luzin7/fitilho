@@ -47,7 +47,7 @@ export function ClubMilestone({
                 </button>
                 {milestone && (
                   <button
-                    className="fit-link"
+                    className="fit-secondary is-danger"
                     onClick={() => void saveMilestone(true)}
                   >
                     Limpar marco

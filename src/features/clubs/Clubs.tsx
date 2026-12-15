@@ -1,5 +1,8 @@
+import { useState } from "react";
+import type { UserSession } from "@lib/api/types";
+import { AuthStory } from "@components/ui/AuthStory";
+import { GoogleAuthButton } from "@components/ui/GoogleAuthButton";
 import { ClubModals } from "@features/clubs/ClubModals";
-import { apiBaseUrl } from "@config/env";
 import { fitilhoApi } from "@engine";
 import { Cover } from "@components/ui/Cover";
 import type { PersonalBook } from "@features/shelf/model";
@@ -11,6 +14,7 @@ import { useClubs } from "@features/clubs/use-clubs";
 
 export function Clubs({
   name,
+  userSession, sessionChecked,
   notify,
   onSyncBookToShelf,
   requestedBook,
@@ -22,6 +26,8 @@ export function Clubs({
   openPushSettings,
   onExpired,
 }: {
+  userSession: UserSession | null;
+  sessionChecked: boolean;
   requestedClubId: string | null;
   clearRequestedClubId: () => void;
   openPushSettings: () => void;
@@ -39,8 +45,11 @@ export function Clubs({
     >,
   ) => void;
 }) {
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState(() => {
+    try { return localStorage.getItem("fitilho.club-guest-banner-dismissed") === "1"; } catch { return false; }
+  });
   const clubState = useClubs({
-    name, notify, onSyncBookToShelf, requestedBook, clearRequestedBook, onLogin,
+    name, userSession, sessionChecked, notify, onSyncBookToShelf, requestedBook, clearRequestedBook, onLogin,
     onSyncClubProgress, requestedClubId, clearRequestedClubId, openPushSettings, onExpired,
   });
   const {
@@ -80,45 +89,37 @@ export function Clubs({
   return (
     <main className="fit-main">
       <h1>Clubes</h1>
-      <p>Leia com amigos quando quiser.</p>
       {loading && <p role="status">Carregando…</p>}
       {apiEnabled && !loading && !session && (
         <section className="fit-empty fit-form">
-          <h2>Leia no mesmo compasso, sem spoilers</h2>
-          <a
-            className="fit-primary"
-            href={`${apiBaseUrl().replace(/\/$/, "")}/api/auth/google`}
-          >
-            Entrar com Google
-          </a>
-          <p>ou entre com apelido</p>
-          <label>
-            Nome ou apelido
-            <input
-              maxLength={120}
-              value={guestName}
-              onChange={(event) => setGuestName(event.target.value)}
-            />
-          </label>
-          <button
-            className="fit-secondary"
-            disabled={!guestName.trim()}
-            onClick={() => void guest()}
-          >
-            Entrar
-          </button>
+          <h2>Leia junto, sem spoilers</h2>
+          {location.pathname.startsWith("/join/") && <p>Entre para aceitar o convite do clube. Depois de entrar com Google, cole o link em Entrar com convite.</p>}
+          <AuthStory />
+          <GoogleAuthButton />
+          <details className="auth-guest-fold"><summary>Entrar só com apelido <span>Fica só neste navegador</span></summary>
+            <p>Acesso temporário. Não acompanha em outro aparelho.</p>
+            <label>Seu nome<input maxLength={120} value={guestName} onChange={(event) => setGuestName(event.target.value)} /></label>
+            <button className="fit-secondary" disabled={!guestName.trim()} onClick={() => void guest()}>Continuar só neste navegador</button>
+          </details>
         </section>
       )}
       {(!apiEnabled || session) && (
         <>
-          <div className="fit-actions club-hub-actions">
+          <ClubPushNudge eligible={Boolean(apiEnabled && session && clubs.length > 0)} openSettings={openPushSettings} notify={notify} onExpired={() => { setSession(false); onExpired(); }}>
             <button className="fit-primary" onClick={() => setModal("create")}>
               + Novo clube
             </button>
             <button className="fit-secondary" onClick={() => setModal("join")}>
               Entrar com convite
             </button>
-          </div>
+          </ClubPushNudge>
+          {apiEnabled && session && userSession?.auth_provider === "guest" && !guestBannerDismissed && <aside className="shelf-auth-card">
+            <p>Acesso só neste navegador.</p>
+            <div className="shelf-auth-actions"><GoogleAuthButton guest /><button className="icon-button" aria-label="Dispensar aviso de acesso temporário" onClick={() => {
+              try { localStorage.setItem("fitilho.club-guest-banner-dismissed", "1"); } catch {}
+              setGuestBannerDismissed(true);
+            }}>×</button></div>
+          </aside>}
           {!apiEnabled && (
             <p>
               Este clube fica neste navegador. Convites e reações compartilhadas
@@ -128,13 +129,13 @@ export function Clubs({
           {loadError && (
             <div className="form-alert" role="alert">
               Não foi possível carregar os clubes.{" "}
-              <button className="fit-link" onClick={() => void refresh()}>
+              <button className="fit-secondary" onClick={() => void refresh()}>
                 Tentar novamente
               </button>
             </div>
           )}
           {!loadError && clubs.length === 0 && (
-            <p>Comece um clube para ler junto.</p>
+            <p>Comece um clube ou entre com um convite.</p>
           )}
           <div className="club-cards">
             {clubs.map((club) => (
@@ -190,16 +191,7 @@ export function Clubs({
               </article>
             ))}
           </div>
-          {apiEnabled && session && clubs.length > 0 && (
-            <ClubPushNudge
-              openSettings={openPushSettings}
-              notify={notify}
-              onExpired={() => {
-                setSession(false);
-                onExpired();
-              }}
-            />
-          )}
+
         </>
       )}
       <ClubModals

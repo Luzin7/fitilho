@@ -97,7 +97,7 @@ export function usePushSettings({ signedIn, onExpired, notify }: PushSettingsPro
         return;
       }
       if (result.reason === "default") {
-        setHint("Permissão não concedida. Você pode ativar quando quiser.");
+        setHint("O navegador fechou o pedido sem ativar. Clique novamente e escolha Permitir.");
         return;
       }
       if (result.reason === "denied") {

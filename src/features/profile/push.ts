@@ -43,25 +43,50 @@ function decodeKey(key: string): Uint8Array<ArrayBuffer> {
   );
   return Uint8Array.from(value, (character) => character.charCodeAt(0));
 }
+async function findPushWorker(): Promise<ServiceWorkerRegistration> {
+  const workers = navigator.serviceWorker;
+  const registration = await workers.getRegistration();
+  if (registration?.active) return registration;
+  if (!registration) await workers.register("/sw.js");
+  return workers.ready;
+}
+async function readyPushWorker(): Promise<ServiceWorkerRegistration> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      findPushWorker(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new TypeError("Service worker timeout")), 10000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 export async function activatePush() {
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (!registration)
+  if (Notification.permission === "denied")
+    return { ok: false as const, reason: "denied" as const };
+  const permission = Notification.permission === "default"
+    ? await Notification.requestPermission()
+    : Notification.permission;
+  if (permission !== "granted") return { ok: false as const, reason: permission };
+  try {
+    const registration = await readyPushWorker();
+    const key = await fitilhoApi.pushPublicKey();
+    if (!key.ok) return key;
+    if (!key.data.enabled || !key.data.publicKey)
+      return { ok: false as const, reason: "network_error" as const };
+    const subscription =
+      (await registration.pushManager.getSubscription()) ||
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeKey(key.data.publicKey),
+      }));
+    const result = await fitilhoApi.registerPush(subscription.toJSON());
+    return result.ok ? { ok: true as const, subscription } : result;
+  } catch {
     return { ok: false as const, reason: "network_error" as const };
-  const key = await fitilhoApi.pushPublicKey();
-  if (!key.ok) return key;
-  if (!key.data.enabled || !key.data.publicKey)
-    return { ok: false as const, reason: "network_error" as const };
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted")
-    return { ok: false as const, reason: permission };
-  const subscription =
-    (await registration.pushManager.getSubscription()) ||
-    (await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: decodeKey(key.data.publicKey),
-    }));
-  const result = await fitilhoApi.registerPush(subscription.toJSON());
-  return result.ok ? { ok: true as const, subscription } : result;
+  }
 }
 export async function deactivatePush() {
   const subscription = await currentPushSubscription();
