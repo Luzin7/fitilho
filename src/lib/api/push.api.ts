@@ -8,6 +8,7 @@ async function pushRequest<T>(path: string, options: RequestInit = {}): Promise<
     return { ok: true, data: await response.json() as T };
   } catch (error) {
     if (error instanceof HttpStatusError && error.status === 401) return { ok: false, reason: "unauthorized" };
+    if (error instanceof HttpStatusError) return { ok: false, reason: "api_error" };
     return { ok: false, reason: "network_error" };
   }
 }

@@ -170,7 +170,43 @@ it("encerra com erro se o service worker não ficar pronto", async () => {
   const { activatePush } = await import("@features/profile/push");
   const result = activatePush();
   await vi.advanceTimersByTimeAsync(10000);
-  expect(await result).toEqual({ ok: false, reason: "network_error" });
+  expect(await result).toEqual({ ok: false, reason: "timeout" });
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it.each(["permission", "getSubscription", "subscribe"])("encerra quando %s não responde", async (stage) => {
+  vi.useFakeTimers();
+  const pending = new Promise<never>(() => {});
+  const permission = stage === "permission" ? "default" : "granted";
+  vi.stubGlobal("Notification", { permission, requestPermission: vi.fn(() => pending) });
+  const pushManager = {
+    getSubscription: vi.fn(() => stage === "getSubscription" ? pending : Promise.resolve(null)),
+    subscribe: vi.fn(() => pending),
+  };
+  vi.stubGlobal("navigator", { serviceWorker: { getRegistration: vi.fn().mockResolvedValue({ active: {}, pushManager }) } });
+  vi.spyOn(fitilhoApi, "pushPublicKey").mockResolvedValue({ ok: true, data: { enabled: true, publicKey: "AQ" } });
+  const { activatePush } = await import("@features/profile/push");
+  const result = activatePush();
+  await vi.advanceTimersByTimeAsync(15001);
+  expect(await result).toEqual({ ok: false, reason: "timeout" });
+  vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
+});
+
+it("distingue bloqueio do serviço de notificações no subscribe", async () => {
+  vi.stubGlobal("Notification", { permission: "granted" });
+  vi.stubGlobal("navigator", { serviceWorker: { getRegistration: vi.fn().mockResolvedValue({ active: {}, pushManager: {
+    getSubscription: vi.fn().mockResolvedValue(null), subscribe: vi.fn().mockRejectedValue(new DOMException("bloqueado", "AbortError")),
+  } }) } });
+  vi.spyOn(fitilhoApi, "pushPublicKey").mockResolvedValue({ ok: true, data: { enabled: true, publicKey: "AQ" } });
+  const { activatePush } = await import("@features/profile/push");
+  expect(await activatePush()).toEqual({ ok: false, reason: "push_service_blocked" });
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+it("distingue erro HTTP de falha de rede na API push", async () => {
+  vi.stubEnv("VITE_API_BASE_URL", "https://example.test");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 503 })));
+  expect(await fitilhoApi.pushPublicKey()).toEqual({ ok: false, reason: "api_error" });
+  vi.unstubAllEnvs(); vi.unstubAllGlobals();
 });

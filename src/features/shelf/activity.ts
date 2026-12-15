@@ -62,7 +62,7 @@ export function computeMonthlyPages(
 }
 export function computeProfileMemory(
   books: PersonalBook[],
-  days: Record<string, number>,
+  logs: ActivityLog[],
   year: number,
 ) {
   const finished = books.filter((book) => book.status === "finished");
@@ -82,7 +82,7 @@ export function computeProfileMemory(
   return {
     finishedYear: finishedYear.length,
     finishedTotal: finished.length,
-    pages: computeYearPages(days, year),
+    pages: computeAnnualReadPages(books, logs, year),
     average: rated.length
       ? rated.reduce((sum, book) => sum + (book.rating || 0), 0) / rated.length
       : null,
@@ -117,6 +117,30 @@ export function computeDailyPages(logs: ActivityLog[]): Record<string, number> {
       (days[log.localDate] || 0) + log.pagesDelta,
     );
   return days;
+}
+export function computeAnnualReadPages(
+  books: PersonalBook[],
+  logs: ActivityLog[],
+  year: number,
+): number {
+  const grouped = new Map<string | null, ActivityLog[]>();
+  for (const log of logs) {
+    if (!log.localDate.startsWith(`${year}-`)) continue;
+    const group = grouped.get(log.bookId) || [];
+    group.push(log);
+    grouped.set(log.bookId, group);
+  }
+  const totals = new Map<string | null, number>();
+  for (const [bookId, entries] of grouped)
+    totals.set(bookId, computeYearPages(computeDailyPages(entries), year));
+  let pages = 0;
+  for (const book of books) {
+    if (book.status !== "finished" || !book.finishedAt?.startsWith(`${year}-`)) continue;
+    pages += Math.max(book.totalPages || 0, totals.get(book.id) || 0);
+    totals.delete(book.id);
+  }
+  for (const total of totals.values()) pages += total;
+  return pages;
 }
 export function computeWeeklyHabit(
   days: Record<string, number>,

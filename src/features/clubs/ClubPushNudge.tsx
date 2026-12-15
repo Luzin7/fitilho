@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fitilhoApi } from "@engine";
-import { activatePush, currentPushSubscription, isPushSupported, pushState, type PushState } from "@features/profile/push";
+import { activatePush, currentPushSubscription, isPushSupported, pushState, pushErrorMessage, type PushState } from "@features/profile/push";
 import { usePwa } from "@hooks/use-pwa";
 
 type Props = {
@@ -15,6 +15,7 @@ type ViewProps = {
   state: PushState;
   busy: boolean;
   feedback: "" | "default" | "error" | "still_denied";
+  errorMessage?: string;
   offline: boolean;
   ios: boolean;
   iosSafari: boolean;
@@ -25,7 +26,7 @@ type ViewProps = {
 };
 
 export function ClubPushNudgeCard(props: ViewProps) {
-  const { state, busy, feedback, offline, ios, iosSafari, activate, dismiss, openSettings, recheck } = props;
+  const { state, busy, feedback, errorMessage, offline, ios, iosSafari, activate, dismiss, openSettings, recheck } = props;
   const active = state === "active";
   const denied = state === "denied";
   const install = state === "ios_install_required";
@@ -57,7 +58,7 @@ export function ClubPushNudgeCard(props: ViewProps) {
       {busy && <p className="club-push-nudge-feedback" role="status">Confirmando permissão neste aparelho…</p>}
       {feedback === "default" && <p className="club-push-nudge-feedback" role="status">O navegador fechou o pedido sem ativar. Clique em "Ativar avisos" novamente e escolha Permitir.</p>}
       {feedback === "still_denied" && <p className="club-push-nudge-feedback" role="status">A permissão continua bloqueada neste aparelho.</p>}
-      {feedback === "error" && <div className="form-alert" role="alert">Não foi possível ativar os avisos agora. Confira sua conexão e tente novamente.</div>}
+      {feedback === "error" && <div className="form-alert" role="alert">{errorMessage || pushErrorMessage("network_error")}</div>}
     </aside>
   );
 }
@@ -89,6 +90,7 @@ export function ClubPushNudge({ children, eligible, openSettings, notify, onExpi
   const [state, setState] = useState<PushState>("unsupported");
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
   const [interacted, setInteracted] = useState(false);
   const [feedback, setFeedback] = useState<ViewProps["feedback"]>("");
   const [dismissed, setDismissed] = useState(() => {
@@ -136,6 +138,7 @@ export function ClubPushNudge({ children, eligible, openSettings, notify, onExpi
       if (result.ok) { setState("active"); return; }
       if (result.reason === "unauthorized") { onExpired(); notify("Sua sessão expirou. Entre novamente para gerenciar avisos."); return; }
       if (result.reason === "denied") { setState("denied"); return; }
+      setErrorMessage(pushErrorMessage(result.reason));
       setFeedback(result.reason === "default" ? "default" : "error");
     } catch { setFeedback("error"); } finally { setBusy(false); }
   }
@@ -152,7 +155,7 @@ export function ClubPushNudge({ children, eligible, openSettings, notify, onExpi
   }
   const { shown, shortcut } = nudgeVisibility({ eligible, enabled, state, interacted, dismissed });
   return <ClubPushNudgeLayout shown={shown} shortcut={shortcut} state={state} openSettings={openSettings}
-    card={<ClubPushNudgeCard state={state} busy={busy} feedback={feedback} offline={pwa.isOffline}
+    card={<ClubPushNudgeCard errorMessage={errorMessage} state={state} busy={busy} feedback={feedback} offline={pwa.isOffline}
       ios={pwa.isIos} iosSafari={pwa.isIosSafari} activate={() => void activate()} dismiss={dismiss} openSettings={openSettings} recheck={recheck} />}>
     {children}
   </ClubPushNudgeLayout>;

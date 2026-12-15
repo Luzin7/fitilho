@@ -8,6 +8,7 @@ import {
   deactivatePush,
   isPushSupported,
   pushState,
+  pushErrorMessage,
 } from "@features/profile/push";
 
 export type PushSettingsProps = {
@@ -104,9 +105,7 @@ export function usePushSettings({ signedIn, onExpired, notify }: PushSettingsPro
         setRevision((value) => value + 1);
         return;
       }
-      setError(
-        "Não foi possível ativar os avisos agora. Confira sua conexão e tente novamente.",
-      );
+      setError(pushErrorMessage(result.reason));
     } catch {
       setError(
         "Não foi possível ativar os avisos agora. Confira sua conexão e tente novamente.",

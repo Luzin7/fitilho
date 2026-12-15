@@ -1,4 +1,4 @@
-import { computeDailyPages, computeDailyPace, computeStreak, computeWeeklyHabit, computeYearPages, todayLocalDate, type ActivityLog, type ReadingGoal } from "@features/shelf/activity";
+import { computeDailyPages, computeDailyPace, computeStreak, computeWeeklyHabit, computeAnnualReadPages, todayLocalDate, type ActivityLog, type ReadingGoal } from "@features/shelf/activity";
 import type { PersonalBook } from "@features/shelf/model";
 
 export function Rhythm({
@@ -16,7 +16,7 @@ export function Rhythm({
   const year = Number(today.slice(0, 4));
   const days = computeDailyPages(logs);
   const week = computeWeeklyHabit(days, today);
-  const pages = computeYearPages(days, year);
+  const pages = computeAnnualReadPages(books, logs, year);
   const pace = Math.round(computeDailyPace(days, today) * 10) / 10;
   const streak = computeStreak(days, today);
   const read = books.filter(

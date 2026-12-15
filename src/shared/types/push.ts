@@ -15,5 +15,5 @@ export type PushResult<T> =
   | { ok: true; data: T }
   | {
       ok: false;
-      reason: "unauthorized" | "network_error";
+      reason: "unauthorized" | "network_error" | "api_error";
     };

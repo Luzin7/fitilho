@@ -39,11 +39,10 @@ export function ProfileMemory({
   const [preview, setPreview] = useState("");
   const year = Number(today.slice(0, 4));
   const books = data.books.filter((book) => ownerMatches(book, owner));
-  const days = computeDailyPages(
-    (data.progressLogs || []).filter((log) => ownerMatches(log, owner)),
-  );
+  const logs = (data.progressLogs || []).filter((log) => ownerMatches(log, owner));
+  const days = computeDailyPages(logs);
   const months = computeMonthlyPages(days, year);
-  const memory = computeProfileMemory(books, days, year);
+  const memory = computeProfileMemory(books, logs, year);
   const goal = goalForOwner(data.goals || {}, year, owner);
   const monthNames = [
     "Janeiro",

@@ -1,6 +1,9 @@
 import { ShelfAuthCard } from "@features/shelf/ShelfAuthCard";
 import type { UserSession } from "@lib/api/types";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { readShelfView, saveShelfView, type ShelfViewMode } from "@features/shelf/shelf-view";
+import { paginateShelf, resolveCursorHistory } from "@features/shelf/shelf-cursor";
+import { ShelfViewToggle, ShelfPagination } from "@features/shelf/ShelfControls";
 import { fitilhoApi } from "@engine";
 import type { ClubPulseResult } from "@shared/types/activity";
 import { Cover } from "@components/ui/Cover";
@@ -100,6 +103,11 @@ export function Library({
 }) {
   const { name } = data;
   const books = data.books.filter((book) => ownerMatches(book, activeOwner));
+  const [view, setView] = useState<ShelfViewMode>(readShelfView);
+  const [history, setHistory] = useState<(string | null)[]>([null]);
+  const [showAll, setShowAll] = useState(false);
+  const shelfRef = useRef<HTMLElement>(null);
+  useEffect(() => { setHistory([null]); setShowAll(false); }, [activeOwner]);
   const [filter, setFilter] = useState<ReadingStatus | "all">("all");
   const [checking, setChecking] = useState<PersonalBook | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
@@ -139,6 +147,30 @@ export function Library({
   const visible = books.filter(
     (book) => filter === "all" || (book.status || "reading") === filter,
   );
+  const size = view === "grid" ? 12 : 8;
+  const safeHistory = resolveCursorHistory(visible, history);
+  useEffect(() => {
+    if (safeHistory.length < history.length) setHistory(safeHistory);
+  }, [safeHistory, history]);
+  const cursor = safeHistory[safeHistory.length - 1];
+  const result = paginateShelf(visible, cursor, size);
+  const shownBooks = result.items;
+  const firstIndex = shownBooks.length ? visible.findIndex((book) => book.id === shownBooks[0].id) : -1;
+  function changeView(next: ShelfViewMode) { setView(next); saveShelfView(next); setHistory([null]); }
+  function scrollToShelf() {
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    shelfRef.current?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth" });
+  }
+  function nextPage() {
+    if (!result.nextCursor) return;
+    setHistory([...safeHistory, result.nextCursor]);
+    scrollToShelf();
+  }
+  function previousPage() {
+    if (safeHistory.length <= 1) return;
+    setHistory(safeHistory.slice(0, -1));
+    scrollToShelf();
+  }
   return (
     <main className="fit-main">
       <div className="fit-section library-heading">
@@ -166,10 +198,10 @@ export function Library({
             onGoal={() => setGoalOpen(true)}
           />
           <div className="home-grid">
-            <section className="home-reading">
-              <h2>Lendo agora</h2>
+            <div className="home-reading-head"><h2 id="home-reading-title">Lendo agora</h2></div>
+            <section className="home-reading-body" aria-labelledby="home-reading-title">
               {!reading.length && (
-                <div>
+                <div className="home-reading-empty">
                   <p>Nenhuma leitura em andamento agora.</p>
                   <button
                     className="fit-secondary"
@@ -190,7 +222,8 @@ export function Library({
                   </button>
                 </div>
               )}
-              {reading.map((book) => (
+              <div className={`home-reading-list${view === "grid" && reading.length > 1 ? " is-grid" : ""}`}>
+              {(showAll ? reading : reading.slice(0, 4)).map((book) => (
                 <article className="home-reading-card" key={book.id}>
                   <button
                     className="home-open"
@@ -257,9 +290,11 @@ export function Library({
                   </div>
                 </article>
               ))}
+              </div>
+              {reading.length > 4 && <button className="fit-secondary home-reading-more" onClick={() => setShowAll(!showAll)}>{showAll ? "Mostrar menos" : `Ver todos os ${reading.length} em andamento`}</button>}
             </section>
-            <section className="home-shelf">
-              <h2>Na estante</h2>
+            <section className="home-shelf" id="home-shelf" ref={shelfRef}>
+              <div className="home-shelf-head"><h2>Na estante</h2><ShelfViewToggle mode={view} change={changeView} /></div>
               <div
                 className="shelf-tabs"
                 aria-label="Filtrar estante"
@@ -271,7 +306,7 @@ export function Library({
                   <button
                     key={item}
                     aria-pressed={filter === item}
-                    onClick={() => setFilter(item)}
+                    onClick={() => { setFilter(item); setHistory([null]); }}
                   >
                     {item === "all" ? "Na estante" : statusLabels[item]} (
                     {
@@ -283,30 +318,22 @@ export function Library({
                   </button>
                 ))}
               </div>
-              <div className="home-compact-list">
-                {visible.map((book) => (
-                  <button
-                    className="home-compact"
-                    key={book.id}
-                    onClick={() => open(book.id)}
-                  >
-                    <Cover
-                      title={book.title}
-                      author={book.author}
-                      theme={book.theme}
-                      className="cover-mini"
-                    />
-                    <span>
-                      <strong>{book.title}</strong>
-                      <span>{book.author}</span>
-                      <small>
-                        {statusLabels[book.status || "reading"]} ·{" "}
-                        {book.totalPages} págs
-                      </small>
+              {visible.length === 0 && <p className="shelf-filter-empty">{filter === "want_to_read" ? "Nenhum livro em Quero ler." : filter === "finished" ? "Nenhum livro concluído ainda." : "Nenhum livro abandonado."}</p>}
+              <div className={`shelf-books is-${view}`}>
+                {shownBooks.map((book) => {
+                  const status = book.status || "reading";
+                  const pct = Math.min(100, Math.max(0, Math.round(book.currentPage / book.totalPages * 100)));
+                  return <button className="shelf-book-item" key={book.id} onClick={() => open(book.id)}>
+                    <Cover title={book.title} author={book.author} theme={book.theme} className="shelf-book-cover" />
+                    <span className="shelf-book-meta"><strong className="shelf-book-title">{book.title}</strong><span className="shelf-book-author">{book.author}</span>
+                      <small className="shelf-book-sub"><span className="shelf-book-full">{statusLabels[status]} · {status === "reading" || status === "abandoned" ? `pág. ${book.currentPage} de ${book.totalPages}` : `${book.totalPages} págs`}{status === "reading" && ` · ${pct}%`}</span>{(status === "reading" || status === "abandoned") && <span className="shelf-book-short">{statusLabels[status]} · {pct}%</span>}{status === "finished" && book.rating != null && <span className="shelf-book-rating"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1z" /></svg>{book.rating}</span>}</small>
+                      {status === "reading" && <span className="shelf-book-progress"><span style={{ width: `${pct}%` }} /></span>}
                     </span>
-                  </button>
-                ))}
+                  </button>;
+                })}
               </div>
+              <ShelfPagination start={firstIndex + 1} end={firstIndex + shownBooks.length} total={visible.length}
+                hasPrev={result.hasPrev} hasNext={result.hasNext} previous={previousPage} next={nextPage} />
             </section>
             <aside className="home-rail">
               <div className="home-goal-card aside-card">
