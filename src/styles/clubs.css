@@ -1,0 +1,109 @@
+.collective-rail {
+  position: relative;
+  height: 4px;
+  background: var(--fit-rule);
+  margin: 16px 0 8px;
+}
+
+.collective-rail span {
+  display: block;
+  height: 100%;
+  background: var(--fit-accent);
+}
+
+.collective-rail i {
+  position: absolute;
+  top: -3px;
+  height: 10px;
+  width: 2px;
+  background: var(--fit-library);
+}
+
+.collective-compass small {
+  font-size: 12px;
+}
+
+.collective-compass p {
+  font-size: 12px;
+}
+
+.club-pulse-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 960px) {
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.profile-memory .aside-card {
+  padding: 20px;
+}
+
+.monthly-chart span.empty {
+  background: var(--fit-rule);
+}
+
+.stats-grid strong {
+  font: 600 22px var(--fit-font-serif);
+}
+
+.settings-fold > summary,
+.fit-colophon > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+a.fit-primary {
+  text-decoration: none;
+}
+
+.club-card-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.club-card-heading {
+  display: grid;
+  gap: 4px;
+}
+
+.club-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--fit-rule);
+  padding-top: 12px;
+  gap: 12px;
+}
+
+.club-header-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+@media (max-width: 700px) {
+  .book-page > .fit-actions:first-child {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .club-header-actions {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+  .book-page .cover {
+    padding: 12px 10px 10px 16px;
+  }
+}

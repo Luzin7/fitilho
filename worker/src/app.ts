@@ -1,0 +1,23 @@
+import { Hono } from 'hono';
+import type { Env } from '@shared/http/env';
+import { registerPublicMiddleware, registerSessionMiddleware } from '@shared/http/api.middleware';
+import { registerPublicAuth, registerPrivateAuth } from '@modules/auth/auth.routes';
+import { registerPush } from '@modules/push/push.routes';
+import { registerBooks } from '@modules/books/books.routes';
+import { registerBilling } from '@modules/billing/billing.routes';
+import { registerActivity } from '@modules/activity/activity.routes';
+import { registerSolo } from '@modules/solo/solo.routes';
+import { registerClubs } from '@modules/clubs/clubs.routes';
+
+const app = new Hono<Env>();
+registerPublicMiddleware(app);
+registerPublicAuth(app);
+registerSessionMiddleware(app);
+registerPush(app);
+registerPrivateAuth(app);
+registerActivity(app);
+registerSolo(app);
+registerClubs(app);
+registerBooks(app);
+registerBilling(app);
+export default app;

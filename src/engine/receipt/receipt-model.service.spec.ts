@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { buildReceiptModel, seedDemoClub } from "@engine";
+import { buildReceiptModel } from "@engine";
+import { seedDemoClub } from "@shared/testing/club-fixture";
 import type { ReceiptOptions } from "@shared/types/receipt";
 
 it("redacts locked notes and formats the date in São Paulo across a UTC day boundary", () => {

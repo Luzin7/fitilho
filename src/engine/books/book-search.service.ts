@@ -1,3 +1,5 @@
+import { searchBooksProxy } from "@lib/api/books.api";
+import { apiBaseUrl } from "@config/env";
 import type { BookSearchResult } from "@shared/types/club";
 import { BookSearchUnavailableError } from "@engine/books/errors/book-search-unavailable.error";
 
@@ -102,12 +104,9 @@ export async function searchBooks(query: string): Promise<BookSearchResult[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const base = import.meta.env.VITE_API_BASE_URL;
+    const base = apiBaseUrl();
     if (!base) return await directSearch(normalized, controller.signal);
-    const data = await json(
-      `${base.replace(/\/$/, "")}/api/books/search?q=${encodeURIComponent(normalized)}`,
-      controller.signal,
-    );
+    const data = await searchBooksProxy(normalized, controller.signal);
     const items = (Array.isArray(data.items) ? data.items : [])
       .map((item) => record(item))
       .filter((item) => item.totalPages !== 0)

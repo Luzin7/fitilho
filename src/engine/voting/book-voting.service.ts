@@ -1,10 +1,22 @@
 import type { BookCandidate, ReadingClub } from "@shared/types/club";
 import {
   CandidateNotFoundError,
-  OrelhaDomainError,
+  FitilhoDomainError,
 } from "@shared/errors/domain-errors";
 import { validateHttpsUrl } from "@shared/utils/url";
-import { isValidBookDetails } from "@engine/storage/validate-workspace";
+function isValidBookDetails(value: BookCandidate): boolean {
+  return (
+    typeof value.title === "string" &&
+    value.title.length <= 120 &&
+    Boolean(value.title.trim()) &&
+    typeof value.author === "string" &&
+    value.author.length <= 120 &&
+    Boolean(value.author.trim()) &&
+    Number.isSafeInteger(value.totalPages) &&
+    value.totalPages > 0 &&
+    value.totalPages <= 100000
+  );
+}
 export function suggestBookCandidate(
   club: ReadingClub,
   candidate: BookCandidate,
@@ -13,7 +25,7 @@ export function suggestBookCandidate(
     !isValidBookDetails(candidate) ||
     club.candidates.some((item) => item.id === candidate.id)
   )
-    throw new OrelhaDomainError("Livro inválido.");
+    throw new FitilhoDomainError("Livro inválido.");
   const purchaseUrl = candidate.purchaseUrl
     ? validateHttpsUrl(candidate.purchaseUrl)
     : null;
@@ -27,7 +39,7 @@ export function toggleCandidateVote(
   candidateId: string,
   readerId: string,
 ): ReadingClub {
-  if (!readerId.trim()) throw new OrelhaDomainError("Leitor inválido.");
+  if (!readerId.trim()) throw new FitilhoDomainError("Leitor inválido.");
   const target = club.candidates.find(
     (candidate) => candidate.id === candidateId,
   );

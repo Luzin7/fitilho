@@ -18,5 +18,5 @@ export default defineConfig({
       await writeFile(path, worker.replace('__BUILD_VERSION__', version));
     },
   }],
-  resolve: {alias:{'@shared':new URL('./src/shared',import.meta.url).pathname,'@engine':new URL('./src/engine',import.meta.url).pathname,'@ui':new URL('./src/ui',import.meta.url).pathname}},
+  resolve: {alias:{'@config':new URL('./src/config',import.meta.url).pathname,'@features':new URL('./src/features',import.meta.url).pathname,'@components':new URL('./src/components',import.meta.url).pathname,'@hooks':new URL('./src/hooks',import.meta.url).pathname,'@lib':new URL('./src/lib',import.meta.url).pathname,'@shared':new URL('./src/shared',import.meta.url).pathname,'@engine':new URL('./src/engine',import.meta.url).pathname}},
 });

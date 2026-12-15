@@ -38,3 +38,38 @@ self.addEventListener('fetch', event => {
   event.waitUntil(network.catch(() => undefined));
   event.respondWith(cache.then(async store => (await store.match(request, {ignoreSearch: true, ignoreVary: true})) || await network.catch(() => Response.error())));
 });
+
+function safePushUrl(value) {
+  if (typeof value !== 'string' || !/^\/(?!\/)/.test(value)) return '/?tab=clubes';
+  try {
+    const url = new URL(value, self.location.origin);
+    if (url.origin === self.location.origin) return url.pathname + url.search + url.hash;
+  } catch {}
+  return '/?tab=clubes';
+}
+self.addEventListener('push', event => {
+  let payload = {};
+  try { payload = event.data?.json() || {}; } catch {}
+  const title = typeof payload.title === 'string' ? payload.title : 'Fitilho';
+  const body = typeof payload.body === 'string' ? payload.body : 'Nova atividade no seu clube.';
+  const tag = typeof payload.tag === 'string' ? payload.tag : 'fitilho-club';
+  const clubId = typeof payload.clubId === 'string' ? payload.clubId : null;
+  const url = safePushUrl(payload.url);
+  event.waitUntil(self.registration.showNotification(title, {
+    body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag, data: { url, clubId },
+  }));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = safePushUrl(event.notification.data?.url);
+  const clubId = typeof event.notification.data?.clubId === 'string' ? event.notification.data.clubId : null;
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = clients.find(item => {
+      try { return new URL(item.url).origin === self.location.origin; } catch { return false; }
+    });
+    if (!client) return self.clients.openWindow(url);
+    client.postMessage({ type: 'FITILHO_OPEN_CLUB', clubId, url });
+    return client.focus();
+  })());
+});

@@ -1,3 +1,7 @@
+import {
+  CanvasUnavailableError,
+  CardRenderError,
+} from "@shared/errors/domain-errors";
 import type { ReceiptStyleId } from "@shared/types/receipt";
 
 export interface RetrospectiveModel {
@@ -17,7 +21,7 @@ export async function renderRetrospectivePng(
   canvas.width = 1080;
   canvas.height = 1920;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas indisponível");
+  if (!ctx) throw new CanvasUnavailableError("Canvas indisponível");
   const dark = model.style === "zine_risografia";
   ctx.fillStyle = dark
     ? "#7a2e3a"
@@ -53,7 +57,7 @@ export async function renderRetrospectivePng(
       (blob) =>
         blob
           ? resolve(blob)
-          : reject(new Error("Não foi possível gerar o cartão.")),
+          : reject(new CardRenderError("Não foi possível gerar o cartão.")),
       "image/png",
     ),
   );

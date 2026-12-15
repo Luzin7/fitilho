@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { seedDemoClub } from "@engine/demo/seed-demo-club.service";
+import { seedDemoClub } from "@shared/testing/club-fixture";
 import { buildReceiptModel } from "@engine/receipt/receipt-model.service";
 import {
   renderReceiptCanvas,

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { seedDemoClub } from "@engine/demo/seed-demo-club.service";
+import { seedDemoClub } from "@shared/testing/club-fixture";
 import { suggestBookCandidate } from "@engine/voting/book-voting.service";
-import { OrelhaDomainError } from "@shared/errors/domain-errors";
+import { FitilhoDomainError } from "@shared/errors/domain-errors";
 it.each([
   { title: "a".repeat(121) },
   { author: "a".repeat(121) },
@@ -15,7 +15,7 @@ it.each([
       id: "new",
       ...overrides,
     }),
-  ).toThrow(OrelhaDomainError);
+  ).toThrow(FitilhoDomainError);
 });
 it("accepts candidates at supported field limits", () => {
   const club = seedDemoClub();

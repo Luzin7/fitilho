@@ -1,0 +1,78 @@
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  gap: 32px;
+  align-items: start;
+}
+
+.profile-memory,
+.profile-settings {
+  min-width: 0;
+}
+
+.profile-settings section {
+  margin-block: 16px;
+}
+
+.profile-pages {
+  display: block;
+  font: 600 42px var(--fit-font-serif);
+}
+
+.monthly-chart {
+  height: 144px;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  align-items: stretch;
+}
+
+.monthly-chart > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+}
+
+.monthly-chart span {
+  display: block;
+  width: 70%;
+  background: var(--fit-library);
+}
+
+.monthly-chart span.current {
+  background: var(--fit-accent);
+}
+
+.monthly-chart small {
+  font-size: 12px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 24px 0;
+}
+
+.stats-grid div {
+  min-width: 0;
+  border-top: 1px solid var(--fit-rule);
+  padding: 12px 0;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: break-word;
+}
+
+.stats-grid span {
+  font-size: 12px;
+}
+
+.retro-preview {
+  display: block;
+  aspect-ratio: 9 / 16;
+  width: min(180px, 100%);
+  object-fit: contain;
+  margin: 0 auto 16px;
+}
