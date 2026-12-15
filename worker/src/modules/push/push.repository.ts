@@ -70,13 +70,6 @@ export async function activeRecipients({ db, recipients, event }: { db: D1Databa
   return recipients.filter((_, index) => checks[index].results.length > 0);
 }
 
-export async function testRecipients({ db, userId, endpoint }: { db: D1Database; userId: string; endpoint?: string }): Promise<Recipient[]> {
-  const query = endpoint === undefined
-    ? db.prepare('SELECT id,user_id,endpoint,p256dh,auth,updated_at FROM push_subscriptions WHERE user_id=?').bind(userId)
-    : db.prepare('SELECT id,user_id,endpoint,p256dh,auth,updated_at FROM push_subscriptions WHERE user_id=? AND endpoint=?').bind(userId, endpoint);
-  return (await query.all<Recipient>()).results;
-}
-
 export async function removeExpired(db: D1Database, expired: Recipient[]): Promise<number> {
   if (!expired.length) return 0;
   const deleted = await db.batch(expired.map(row => db.prepare('DELETE FROM push_subscriptions WHERE id=? AND user_id=? AND updated_at=?').bind(row.id, row.user_id, row.updated_at)));

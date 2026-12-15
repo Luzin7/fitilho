@@ -3,7 +3,7 @@ import type { VapidBindings, VapidConfig } from './web-push-crypto';
 
 export type { PushEvent } from './push.types';
 export { upsertSubscription, deleteSubscription, getPreferences, validPreferences, updatePreferences } from './push.repository';
-import { getDetails, getRecipients, activeRecipients, testRecipients, removeExpired } from './push.repository';
+import { getDetails, getRecipients, activeRecipients, removeExpired } from './push.repository';
 import type { Event, EventType, Recipient, Details } from './push.types';
 function payload(event: Event, details: Details) {
   const page = event.page ?? details.note_page;
@@ -26,15 +26,6 @@ async function deliver({ config, recipient, message, deadline }: { config: Vapid
 
 class PushDeliveryError extends Error {
   constructor(readonly status: number) { super('Push delivery failed'); }
-}
-
-export async function sendTestPush({ db, userId, config, endpoint }: { db: D1Database; userId: string; config: VapidConfig; endpoint?: string }) {
-  const recipients = await testRecipients({ db, userId, endpoint });
-  const message = JSON.stringify({ title: 'Fitilho', body: 'Avisos de clube ativos neste aparelho.', url: '/?tab=perfil#avisos-clubes', tag: 'fitilho-push-test' });
-  const results = await Promise.allSettled(recipients.map(recipient => deliver({ config, recipient, message })));
-  const expired = results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
-  const removed = await removeExpired(db, expired);
-  return { found: recipients.length, sent: results.filter(result => result.status === 'fulfilled' && !result.value).length, removed };
 }
 
 async function deliverBatches({ db, event, deadline, recipients, message, config }: { db: D1Database; event: Event; deadline?: AbortSignal; recipients: Recipient[]; message: string; config: VapidConfig }) {

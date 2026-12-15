@@ -101,48 +101,6 @@ it("envia a preferência alterada e distingue sessão expirada", async () => {
   });
 });
 
-it("envia teste para o aparelho e distingue vínculo perdido e falhas", async () => {
-  vi.stubEnv("VITE_API_BASE_URL", "https://example.test");
-  const request = vi
-    .fn()
-    .mockResolvedValueOnce(
-      new Response(JSON.stringify({ ok: true, sent: 1, removed: 0 }), {
-        status: 200,
-      }),
-    )
-    .mockResolvedValueOnce(new Response(null, { status: 404 }))
-    .mockResolvedValueOnce(new Response(null, { status: 410 }))
-    .mockResolvedValueOnce(new Response(null, { status: 502 }))
-    .mockRejectedValueOnce(new TypeError("network"));
-  vi.stubGlobal("fetch", request);
-  expect(await fitilhoApi.sendPushTest("endpoint")).toEqual({
-    ok: true,
-    data: { ok: true, sent: 1, removed: 0 },
-  });
-  expect(request.mock.calls[0][0]).toBe("https://example.test/api/push/test");
-  expect(request.mock.calls[0][1]).toMatchObject({
-    method: "POST",
-    credentials: "include",
-    body: JSON.stringify({ endpoint: "endpoint" }),
-  });
-  expect(await fitilhoApi.sendPushTest("endpoint")).toEqual({
-    ok: false,
-    reason: "subscription_missing",
-  });
-  expect(await fitilhoApi.sendPushTest("endpoint")).toEqual({
-    ok: false,
-    reason: "subscription_missing",
-  });
-  expect(await fitilhoApi.sendPushTest("endpoint")).toEqual({
-    ok: false,
-    reason: "network_error",
-  });
-  expect(await fitilhoApi.sendPushTest("endpoint")).toEqual({
-    ok: false,
-    reason: "network_error",
-  });
-});
-
 it("preserva o papel do usuário no detalhe do clube", async () => {
   vi.stubEnv("VITE_API_BASE_URL", "https://example.test");
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(

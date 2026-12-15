@@ -64,7 +64,7 @@ app.get('/api/health', async c => {
 
 async function checkMutationRate({ c, ratePath, userId }: { c: Context<Env>; ratePath: string; userId: string }): Promise<Response | null> {
   try {
-    if (await apiRateLimited({ db: c.env.DB, key: `${ratePath}:${userId}`, seconds: ratePath === 'push-test' ? 10 : 60, max: ratePath === 'push-test' ? 1 : 30 })) return presentError(c, new ApiRateLimitError());
+    if (await apiRateLimited({ db: c.env.DB, key: `${ratePath}:${userId}`, seconds: 60, max: 30 })) return presentError(c, new ApiRateLimitError());
     return null;
   } catch { console.error('api rate limiter unavailable', { path: ratePath }); return presentError(c, new ApiRateUnavailableError()); }
 }
@@ -89,7 +89,7 @@ app.use('/api/*', async (c, next) => {
   const mutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method);
   if (!mutationAllowed(c.req.raw)) return presentError(c, new UnauthorizedMutationError());
   const critical = c.req.path === '/api/clubs' || /^\/api\/clubs\/[^/]+\/(?:milestone|members\/me|candidates\/[^/]+\/promote)$/.test(c.req.path);
-  const ratePath = c.req.path === '/api/push/test' ? 'push-test' : c.req.path === '/api/push/subscriptions' && c.req.method === 'POST' ? 'subscriptions' : /^\/api\/clubs\/join\//.test(c.req.path) ? 'club-join' : critical ? 'club-critical' : null;
+  const ratePath = c.req.path === '/api/push/subscriptions' && c.req.method === 'POST' ? 'subscriptions' : /^\/api\/clubs\/join\//.test(c.req.path) ? 'club-join' : critical ? 'club-critical' : null;
   const limited = mutation && ratePath ? await checkMutationRate({ c, ratePath, userId: session.user_id }) : null;
   if (limited) return limited;
   return next();

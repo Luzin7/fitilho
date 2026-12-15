@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fitilhoApi } from "@engine";
 import type { PushPreferences } from "@shared/types/push";
 import { usePwa } from "@hooks/use-pwa";
@@ -23,16 +23,6 @@ export function usePushSettings({ signedIn, onExpired, notify }: PushSettingsPro
   const [preferences, setPreferences] = useState<PushPreferences | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sendingTest, setSendingTest] = useState(false);
-  const [testCooldown, setTestCooldown] = useState(false);
-  const testInFlight = useRef(false);
-  const cooldownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
-    },
-    [],
-  );
   const [hint, setHint] = useState("");
   const [revision, setRevision] = useState(0);
   const state = pushState({
@@ -145,47 +135,6 @@ export function usePushSettings({ signedIn, onExpired, notify }: PushSettingsPro
     }
     setBusy(false);
   }
-  async function sendTest() {
-    if (busy || testInFlight.current || testCooldown) return;
-    testInFlight.current = true;
-    setSendingTest(true);
-    setError("");
-    try {
-      const subscription = await currentPushSubscription();
-      if (!subscription) {
-        setSubscribed(false);
-        setError("Este aparelho perdeu o vínculo de avisos. Ative novamente.");
-        return;
-      }
-      const result = await fitilhoApi.sendPushTest(subscription.endpoint);
-      if (!result.ok && result.reason === "unauthorized") {
-        expired();
-        return;
-      }
-      if (!result.ok && result.reason === "subscription_missing") {
-        setSubscribed(false);
-        setError("Este aparelho perdeu o vínculo de avisos. Ative novamente.");
-        return;
-      }
-      if (
-        !result.ok ||
-        !result.data.ok ||
-        !result.data.sent ||
-        result.data.removed
-      ) {
-        setError("Não foi possível enviar o aviso de teste agora.");
-        return;
-      }
-      notify("Aviso de teste enviado.");
-      setTestCooldown(true);
-      cooldownTimer.current = setTimeout(() => setTestCooldown(false), 10000);
-    } catch {
-      setError("Não foi possível enviar o aviso de teste agora.");
-    } finally {
-      testInFlight.current = false;
-      setSendingTest(false);
-    }
-  }
   async function deactivate() {
     setBusy(true);
     setError("");
@@ -213,7 +162,7 @@ export function usePushSettings({ signedIn, onExpired, notify }: PushSettingsPro
     }
   }
   return {
-    pwa, enabled, state, preferences, error, busy, sendingTest, testCooldown,
-    hint, setRevision, activate, change, sendTest, deactivate,
+    pwa, enabled, state, preferences, error, busy,
+    hint, setRevision, activate, change, deactivate,
   };
 }

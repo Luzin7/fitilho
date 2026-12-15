@@ -11,51 +11,6 @@ it('reports disabled web push without a session', async () => {
   expect(response.headers.get('cache-control')).toBe('private, no-store');
 });
 
-it('sends a synchronous test push only to the authenticated user and selected endpoint', async () => {
-  const owner = await guest('A');
-  const other = await guest('B');
-  expect((await request('/api/push/test', 'POST')).status).toBe(401);
-  expect((await request('/api/push/test', 'POST', undefined, owner)).status).toBe(503);
-  database.exec('DELETE FROM api_rate_limits');
-  const { keys, receiver } = await enableTestPush();
-  expect((await request('/api/push/test', 'POST', undefined, owner)).status).toBe(404);
-  database.exec('DELETE FROM api_rate_limits');
-  const endpoint = 'https://fcm.googleapis.com/fcm/send/test';
-  const otherEndpoint = 'https://fcm.googleapis.com/fcm/send/other';
-  await request('/api/push/subscriptions', 'POST', { endpoint, keys }, owner);
-  await request('/api/push/subscriptions', 'POST', { endpoint: otherEndpoint, keys }, other);
-  expect((await request('/api/push/test', 'POST', { endpoint: otherEndpoint }, owner)).status).toBe(404);
-  database.exec('DELETE FROM api_rate_limits');
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 201 }));
-  const response = await request('/api/push/test', 'POST', { endpoint }, owner);
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ ok: true, sent: 1, removed: 0 });
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  const payload = await decodePush({ encrypted: fetchMock.mock.calls[0][1]!.body as ArrayBuffer, receiver, auth: keys.auth });
-  expect(payload).toEqual({ title: 'Fitilho', body: 'Avisos de clube ativos neste aparelho.', url: '/?tab=perfil#avisos-clubes', tag: 'fitilho-push-test' });
-});
-
-it.each([404, 410])('cleans expired test subscription after provider status %i', async status => {
-  const owner = await guest('A');
-  const { keys } = await enableTestPush();
-  const endpoint = 'https://fcm.googleapis.com/fcm/send/test';
-  await request('/api/push/subscriptions', 'POST', { endpoint, keys }, owner);
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }));
-  const response = await request('/api/push/test', 'POST', undefined, owner);
-  expect(response.status).toBe(410);
-  expect(await response.json()).toMatchObject({ sent: 0, removed: 1 });
-  expect(await (await request('/api/push/preferences', 'GET', undefined, owner)).json()).toMatchObject({ activeDevices: 0 });
-});
-
-it('reports test push failure without deleting the subscription', async () => {
-  const owner = await guest('A');
-  const { keys } = await enableTestPush();
-  await request('/api/push/subscriptions', 'POST', { endpoint: 'https://fcm.googleapis.com/fcm/send/test', keys }, owner);
-  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TestFailure('timeout'));
-  expect((await request('/api/push/test', 'POST', undefined, owner)).status).toBe(502);
-  expect(await (await request('/api/push/preferences', 'GET', undefined, owner)).json()).toMatchObject({ activeDevices: 1 });
-});
-
 it('validates push configuration, preferences, endpoints and shared-device rebinding', async () => {
   const owner = await guest('A');
   const reader = await guest('B');
@@ -80,11 +35,8 @@ it('validates push configuration, preferences, endpoints and shared-device rebin
   expect(await (await request('/api/push/preferences', 'GET', undefined, reader)).json()).toMatchObject({ activeDevices: 0 });
 });
 
-it('limits guest creation and test push on the server', async () => {
-  const owner = await guest('A');
-  expect((await request('/api/push/test', 'POST', {}, owner)).status).toBe(503);
-  expect((await request('/api/push/test', 'POST', {}, owner)).status).toBe(429);
-  for (let index = 0; index < 29; index++) expect((await request('/api/auth/guest', 'POST', { displayName: 'A' })).status).toBe(201);
+it('limits guest creation on the server', async () => {
+  for (let index = 0; index < 30; index++) expect((await request('/api/auth/guest', 'POST', { displayName: 'A' })).status).toBe(201);
   expect((await request('/api/auth/guest', 'POST', { displayName: 'A' })).status).toBe(429);
 });
 

@@ -14,8 +14,8 @@ const preferenceRows = [
 
 export function PushSettings(props: PushSettingsProps) {
   const {
-    pwa, enabled, state, preferences, error, busy, sendingTest, testCooldown,
-    hint, setRevision, activate, change, sendTest, deactivate,
+    pwa, enabled, state, preferences, error, busy,
+    hint, setRevision, activate, change, deactivate,
   } = usePushSettings(props);
   const { notify } = props;
   if (enabled === false) return null;
@@ -174,16 +174,8 @@ export function PushSettings(props: PushSettingsProps) {
       {state === "active" && (
         <div className="push-footer">
           <button
-            className="fit-secondary"
-            disabled={busy || sendingTest || testCooldown}
-            aria-busy={sendingTest}
-            onClick={() => void sendTest()}
-          >
-            {sendingTest ? "Enviando..." : "Enviar teste"}
-          </button>
-          <button
             className="fit-link"
-            disabled={busy || sendingTest}
+            disabled={busy}
             onClick={() => void deactivate()}
           >
             Desativar neste aparelho
